@@ -25,7 +25,7 @@ body {
     font-family: Arial, sans-serif;
     background: #101020;
     color: white;
-    overflow-x: hidden;
+    overflow: visible;
 }
 
 /* =========================================
@@ -35,12 +35,9 @@ body {
 .app {
     width: 100%;
     min-height: 100vh;
-
     display: flex;
     flex-direction: column;
-
     padding: 15px 25px 8px;
-
     overflow: visible;
 }
 
@@ -51,12 +48,10 @@ body {
 .header {
     min-height: 85px;
     flex-shrink: 0;
-
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 15px;
-
     padding: 10px 15px;
 }
 
@@ -71,7 +66,6 @@ body {
     font-size: 13px;
 }
 
-/* Brand */
 .brand-area {
     display: flex;
     align-items: center;
@@ -82,22 +76,17 @@ body {
     width: 46px;
     height: 46px;
     flex-shrink: 0;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     border-radius: 14px;
     background: linear-gradient(135deg, #7955d9, #5141a5);
-
     color: white;
     font-size: 25px;
     font-weight: bold;
-
     box-shadow: 0 5px 18px rgba(121, 85, 217, 0.25);
 }
 
-/* Language */
 .header-actions {
     display: flex;
     align-items: center;
@@ -119,13 +108,10 @@ body {
 
 .hero-section {
     flex-shrink: 0;
-
     margin: 20px 0 24px;
     padding: 30px;
-
     border: 1px solid #51417c;
     border-radius: 18px;
-
     background:
         radial-gradient(
             circle at 85% 20%,
@@ -133,7 +119,6 @@ body {
             transparent 38%
         ),
         linear-gradient(135deg, #1b1b30, #151528);
-
     overflow: hidden;
 }
 
@@ -186,14 +171,11 @@ body {
 .main-layout {
     width: 100%;
     min-height: 620px;
-
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     align-items: stretch;
-
     gap: 20px;
     padding: 10px;
-
     overflow: visible;
 }
 
@@ -205,10 +187,8 @@ body {
     display: flex;
     flex-direction: column;
     gap: 12px;
-
     min-width: 0;
     min-height: 620px;
-
     overflow: visible;
 }
 
@@ -220,12 +200,9 @@ body {
 
 .video-box {
     position: relative;
-
     flex: 1 1 0;
     min-height: 230px;
-
     overflow: hidden;
-
     background: #25253b;
     border: 2px solid #51417c;
     border-radius: 14px;
@@ -234,10 +211,8 @@ body {
 .video-box video {
     width: 100%;
     height: 100%;
-
     display: block;
     object-fit: cover;
-
     background: #171728;
 }
 
@@ -245,74 +220,53 @@ body {
     transform: scaleX(-1);
 }
 
-.video-box p {
+.video-box > p {
     position: absolute;
     bottom: 10px;
     left: 10px;
-
-    z-index: 2;
-
+    z-index: 6;
     padding: 6px 12px;
     border-radius: 6px;
-
     background: rgba(0, 0, 0, 0.7);
     font-size: 13px;
-}
-
-/* Stranger video label stays above the search overlay */
-.remote-video-box > p {
-    z-index: 6;
+    pointer-events: none;
 }
 
 /* =========================================
-   VIDEO OVERLAY CONTROLS
+   LOCAL CAMERA CONTROLS
 ========================================= */
 
 .video-overlay-controls {
     position: absolute;
     top: 12px;
     right: 12px;
-
-    z-index: 5;
-
+    z-index: 7;
     display: flex;
     align-items: center;
     gap: 8px;
 }
 
-/* Circular camera and microphone buttons */
 .media-icon-btn {
     width: 42px;
     height: 42px;
     flex-shrink: 0;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     border: 1px solid rgba(255,255,255,0.2);
     border-radius: 50%;
-
     background: rgba(81,65,165,0.92);
     color: white;
-
     cursor: pointer;
-
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
-
     box-shadow: 0 3px 12px rgba(0,0,0,0.3);
-
-    transition:
-        background 0.2s ease,
-        transform 0.2s ease;
+    transition: background 0.2s ease, transform 0.2s ease;
 }
 
-/* SVG icon styling */
 .media-icon-btn svg {
     width: 20px;
     height: 20px;
-
     stroke: currentColor;
     fill: none;
     stroke-width: 2;
@@ -325,7 +279,6 @@ body {
     transform: scale(1.06);
 }
 
-/* Camera or microphone switched off */
 .media-icon-btn.is-off {
     background: rgba(184,50,80,0.95);
     border-color: rgba(255,255,255,0.3);
@@ -335,17 +288,53 @@ body {
     background: #d44460;
 }
 
-/* Disabled */
 .media-icon-btn:disabled {
     opacity: 0.45;
     cursor: not-allowed;
     transform: none;
 }
 
-/* Keyboard accessibility */
 .media-icon-btn:focus-visible {
     outline: 2px solid #a78bfa;
     outline-offset: 3px;
+}
+
+/* =========================================
+   REMOTE CAMERA AND MICROPHONE STATUS
+========================================= */
+
+.remote-media-status {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    z-index: 8;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    max-width: calc(100% - 110px);
+    pointer-events: none;
+}
+
+.remote-media-status[hidden] {
+    display: none !important;
+}
+
+.remote-status-item {
+    padding: 7px 9px;
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 8px;
+    background: rgba(35,35,55,0.92);
+    color: #e9e2ff;
+    font-size: 11px;
+    font-weight: 600;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+
+.remote-status-item.is-off {
+    background: rgba(184,50,80,0.92);
+    color: white;
+    border-color: rgba(255,255,255,0.2);
 }
 
 /* =========================================
@@ -360,19 +349,14 @@ body {
 
 .video-controls button {
     flex: 1;
-
     padding: 12px 5px;
     min-height: 44px;
-
     border: none;
     border-radius: 8px;
-
     background: #5141a5;
     color: white;
-
     cursor: pointer;
     font-size: 13px;
-
     transition: background 0.2s ease;
 }
 
@@ -386,37 +370,28 @@ body {
 }
 
 /* =========================================
-   STRANGER VIDEO SEARCH OVERLAY
+   STRANGER SEARCH OVERLAY
 ========================================= */
 
-/* Stranger video box is the positioning parent */
 .remote-video-box {
     position: relative;
     overflow: hidden;
 }
 
-/* Search panel fills the entire Stranger video box */
 .search-panel {
     position: absolute;
     inset: 0;
-
     z-index: 4;
-
     width: 100%;
     height: 100%;
-
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
-
     gap: 12px;
     padding: 16px;
-
     text-align: center;
-
     box-sizing: border-box;
-
     background:
         radial-gradient(
             circle at center,
@@ -428,41 +403,30 @@ body {
             rgba(31, 26, 55, 0.97),
             rgba(17, 17, 34, 0.97)
         );
-
     animation: searchFadeIn 0.35s ease;
 }
 
-/* Never show the panel while hidden */
 .search-panel[hidden] {
     display: none !important;
 }
 
-/* =========================================
-   ANIMATED SEARCH ILLUSTRATION
-========================================= */
-
+/* Animated illustration */
 .search-animation {
     position: relative;
-
     width: 95px;
     height: 95px;
     flex-shrink: 0;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     margin-bottom: 3px;
 }
 
-/* Animated outer rings */
 .search-ring {
     position: absolute;
     inset: 5px;
-
-    border: 2px solid rgba(167, 139, 250, 0.65);
+    border: 2px solid rgba(167,139,250,0.65);
     border-radius: 50%;
-
     animation: searchRing 2.4s ease-out infinite;
 }
 
@@ -470,39 +434,24 @@ body {
     animation-delay: 1.2s;
 }
 
-/* Main people icon */
 .search-icon {
     position: relative;
     z-index: 2;
-
     width: 62px;
     height: 62px;
     flex-shrink: 0;
-
     display: flex;
     align-items: center;
     justify-content: center;
-
     border-radius: 50%;
-
-    background: linear-gradient(
-        135deg,
-        #7955d9,
-        #5141a5
-    );
-
-    box-shadow: 0 0 30px rgba(121, 85, 217, 0.5);
-
+    background: linear-gradient(135deg,#7955d9,#5141a5);
+    box-shadow: 0 0 30px rgba(121,85,217,0.5);
     animation: searchFloat 2s ease-in-out infinite;
 }
 
 .search-icon span {
     font-size: 29px;
 }
-
-/* =========================================
-   SEARCH INFORMATION
-========================================= */
 
 .search-info {
     width: 100%;
@@ -523,15 +472,10 @@ body {
     line-height: 1.5;
 }
 
-/* =========================================
-   ANIMATED SEARCHING DOTS
-========================================= */
-
 .search-dots {
     display: flex;
     align-items: center;
     justify-content: center;
-
     gap: 7px;
     padding: 3px;
 }
@@ -539,10 +483,8 @@ body {
 .search-dots span {
     width: 8px;
     height: 8px;
-
     border-radius: 50%;
     background: #a78bfa;
-
     animation: searchDot 1.2s infinite ease-in-out;
 }
 
@@ -554,30 +496,19 @@ body {
     animation-delay: 0.4s;
 }
 
-/* =========================================
-   CANCEL SEARCH BUTTON
-========================================= */
-
+/* Cancel button */
 .cancel-search-btn {
     width: min(190px, 90%);
     min-height: 40px;
-
     padding: 10px 16px;
-
     border: 1px solid #d44460;
     border-radius: 9px;
-
-    background: rgba(184, 50, 80, 0.2);
+    background: rgba(184,50,80,0.2);
     color: white;
-
     font-size: 13px;
     font-weight: 600;
-
     cursor: pointer;
-
-    transition:
-        background 0.2s ease,
-        transform 0.2s ease;
+    transition: background 0.2s ease, transform 0.2s ease;
 }
 
 .cancel-search-btn:hover:not(:disabled) {
@@ -590,16 +521,12 @@ body {
     cursor: not-allowed;
 }
 
-/* =========================================
-   SEARCH ANIMATIONS
-========================================= */
-
+/* Search animations */
 @keyframes searchRing {
     0% {
         transform: scale(0.75);
         opacity: 0.8;
     }
-
     100% {
         transform: scale(1.5);
         opacity: 0;
@@ -610,7 +537,6 @@ body {
     0%, 100% {
         transform: translateY(0);
     }
-
     50% {
         transform: translateY(-7px);
     }
@@ -621,7 +547,6 @@ body {
         opacity: 0.3;
         transform: translateY(0);
     }
-
     40% {
         opacity: 1;
         transform: translateY(-6px);
@@ -629,13 +554,8 @@ body {
 }
 
 @keyframes searchFadeIn {
-    from {
-        opacity: 0;
-    }
-
-    to {
-        opacity: 1;
-    }
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
 /* =========================================
@@ -645,92 +565,72 @@ body {
 .chat-section {
     display: flex;
     flex-direction: column;
-
     width: 100%;
     height: 620px;
     min-width: 0;
     min-height: 0;
-
     overflow: hidden;
-
     background: #1b1b30;
     border: 1px solid #343450;
     border-radius: 14px;
-
     padding: 15px;
 }
 
 .chat-section h2 {
     flex-shrink: 0;
-
     color: #c4b5fd;
     font-size: 21px;
-
     margin-bottom: 8px;
 }
 
 #status {
     flex-shrink: 0;
-
     color: #a5a5ba;
     font-size: 13px;
-
     margin-bottom: 12px;
+    line-height: 1.5;
 }
 
 /* =========================================
    CHAT MESSAGE AREA
 ========================================= */
 
-#chatBox,
-.chat-box {
+#chatBox {
     flex: 1 1 auto;
     min-height: 0;
     width: 100%;
-
     overflow-y: auto;
     overflow-x: hidden;
-
     background: #111122;
-
     border-radius: 10px;
     padding: 12px;
-    margin-bottom: 12px;
-
+    margin-bottom: 8px;
     overflow-wrap: anywhere;
-
     display: flex;
     flex-direction: column;
     gap: 9px;
-
     scroll-behavior: smooth;
     overscroll-behavior-y: auto;
     -webkit-overflow-scrolling: touch;
-
     scrollbar-width: thin;
     scrollbar-color: #51417c #1b1b30;
 }
 
-/* Chat scrollbar */
-#chatBox::-webkit-scrollbar,
-.chat-box::-webkit-scrollbar {
+#chatBox::-webkit-scrollbar {
     width: 6px;
 }
 
-#chatBox::-webkit-scrollbar-track,
-.chat-box::-webkit-scrollbar-track {
+#chatBox::-webkit-scrollbar-track {
     background: #1b1b30;
     border-radius: 10px;
 }
 
-#chatBox::-webkit-scrollbar-thumb,
-.chat-box::-webkit-scrollbar-thumb {
+#chatBox::-webkit-scrollbar-thumb {
     background: #51417c;
     border-radius: 10px;
 }
 
-#chatBox::-webkit-scrollbar-thumb:hover,
-.chat-box::-webkit-scrollbar-thumb:hover {
+#chatBox::-webkit-scrollbar-thumb:hover {
     background: #725bd1;
 }
 
@@ -740,29 +640,31 @@ body {
     text-align: center;
     font-size: 14px;
     line-height: 1.5;
-
     margin: auto;
     padding: 10px;
-
     background: transparent;
 }
 
 /* =========================================
-   MESSAGE BUBBLES
+   MESSAGE BUBBLES AND TIMESTAMPS
 ========================================= */
 
 .message {
     max-width: 85%;
     width: fit-content;
-
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
     padding: 9px 12px;
     border-radius: 8px;
-
     font-size: 14px;
     line-height: 1.5;
-
     overflow-wrap: anywhere;
     word-break: break-word;
+}
+
+.message-text {
+    white-space: pre-wrap;
 }
 
 .you-message {
@@ -777,185 +679,90 @@ body {
     color: white;
 }
 
+.message-time {
+    align-self: flex-end;
+    color: rgba(255,255,255,0.68);
+    font-size: 10px;
+    line-height: 1;
+}
+
+/* =========================================
+   TYPING INDICATOR
+========================================= */
+
+.typing-indicator {
+    flex-shrink: 0;
+    min-height: 20px;
+    margin: 0 0 7px;
+    color: #b9a4ff;
+    font-size: 12px;
+    font-style: italic;
+}
+
+.typing-indicator[hidden] {
+    display: none !important;
+}
+
 /* =========================================
    MESSAGE INPUT
 ========================================= */
 
-.message-input,
 .message-area {
     display: flex;
     align-items: center;
     gap: 8px;
-
     flex-shrink: 0;
     width: 100%;
-
     margin-top: 0;
     margin-bottom: 12px;
-
     background: #1b1b30;
 }
 
-.message-input input,
 .message-area input {
     flex: 1;
     min-width: 0;
     width: 0;
-
     padding: 12px;
-
     border: 1px solid #44445c;
     border-radius: 8px;
     outline: none;
-
     background: #292941;
     color: white;
-
     font-size: 14px;
 }
 
-.message-input input:focus,
 .message-area input:focus {
     border-color: #7955d9;
 }
 
-.message-input input::placeholder,
 .message-area input::placeholder {
     color: #9999b0;
 }
 
-.message-input input:disabled,
 .message-area input:disabled {
     background: #222238;
     opacity: 0.65;
     cursor: not-allowed;
 }
 
-/* Send button */
-.message-input button,
 .message-area button {
     flex-shrink: 0;
-
     padding: 10px 16px;
     min-height: 40px;
-
     border: none;
     border-radius: 8px;
-
     background: #7955d9;
     color: white;
-
     cursor: pointer;
 }
 
-.message-input button:hover:not(:disabled),
 .message-area button:hover:not(:disabled) {
     background: #9475ed;
 }
 
-.message-input button:disabled,
 .message-area button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
-}
-
-/* =========================================
-   MAIN BUTTONS
-========================================= */
-
-.main-buttons {
-    display: flex;
-    gap: 10px;
-    flex-shrink: 0;
-}
-
-.main-buttons button {
-    flex: 1;
-
-    padding: 12px 5px;
-    border: none;
-    border-radius: 8px;
-
-    background: #7955d9;
-    color: white;
-
-    font-size: 13px;
-    cursor: pointer;
-}
-
-.main-buttons button:hover:not(:disabled) {
-    background: #9475ed;
-}
-
-.main-buttons button:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
-}
-
-/* =========================================
-   RIGHT FEATURE SECTION
-========================================= */
-
-.empty-section {
-    min-width: 0;
-}
-
-.features-section {
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-
-    min-width: 0;
-}
-
-.features-section > h2 {
-    color: #f1eaff;
-    font-size: 21px;
-    margin-bottom: 3px;
-}
-
-.feature-card {
-    background: #1b1b30;
-    border: 1px solid #51417c;
-    border-radius: 14px;
-
-    padding: 16px;
-
-    transition:
-        transform 0.2s ease,
-        border-color 0.2s ease;
-}
-
-.feature-card:hover {
-    transform: translateY(-3px);
-    border-color: #7955d9;
-}
-
-.feature-icon {
-    width: 40px;
-    height: 40px;
-
-    display: flex;
-    justify-content: center;
-    align-items: center;
-
-    background: #30264e;
-    border-radius: 12px;
-
-    font-size: 21px;
-    margin-bottom: 10px;
-}
-
-.feature-card h3 {
-    color: #eee8ff;
-    font-size: 16px;
-    margin-bottom: 8px;
-}
-
-.feature-card p {
-    color: #bdb5d2;
-    font-size: 13px;
-    line-height: 1.6;
 }
 
 /* =========================================
@@ -965,23 +772,19 @@ body {
 .safety-buttons {
     display: flex;
     gap: 8px;
-
     flex-shrink: 0;
     margin-top: 0;
 }
 
 .safety-buttons button {
     flex: 1;
-
+    min-width: 0;
     min-height: 40px;
     padding: 10px 5px;
-
     border: none;
     border-radius: 8px;
-
     color: white;
     font-size: 12px;
-
     cursor: pointer;
 }
 
@@ -1015,18 +818,73 @@ body {
 }
 
 /* =========================================
+   RIGHT FEATURE SECTION
+========================================= */
+
+.empty-section {
+    min-width: 0;
+}
+
+.features-section {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+}
+
+.features-section > h2 {
+    color: #f1eaff;
+    font-size: 21px;
+    margin-bottom: 3px;
+}
+
+.feature-card {
+    background: #1b1b30;
+    border: 1px solid #51417c;
+    border-radius: 14px;
+    padding: 16px;
+    transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.feature-card:hover {
+    transform: translateY(-3px);
+    border-color: #7955d9;
+}
+
+.feature-icon {
+    width: 40px;
+    height: 40px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    background: #30264e;
+    border-radius: 12px;
+    font-size: 21px;
+    margin-bottom: 10px;
+}
+
+.feature-card h3 {
+    color: #eee8ff;
+    font-size: 16px;
+    margin-bottom: 8px;
+}
+
+.feature-card p {
+    color: #bdb5d2;
+    font-size: 13px;
+    line-height: 1.6;
+}
+
+/* =========================================
    FOOTER
 ========================================= */
 
 footer {
     flex-shrink: 0;
-
     width: 100%;
     text-align: center;
-
     color: #77778d;
     font-size: 11px;
-
     padding: 22px 10px 15px;
 }
 
@@ -1037,7 +895,7 @@ footer {
 }
 
 /* =========================================
-   TABLETS AND SMALLER SCREENS
+   TABLETS
 ========================================= */
 
 @media (max-width: 850px) {
@@ -1049,19 +907,15 @@ footer {
     .main-layout {
         display: grid;
         grid-template-columns: minmax(0, 1fr);
-
         min-height: 0;
         gap: 18px;
         padding: 8px;
-
         overflow: visible;
     }
 
-    /* Video section */
     .video-section {
         min-height: 650px;
         height: auto;
-        overflow: visible;
     }
 
     .video-box {
@@ -1070,34 +924,28 @@ footer {
         width: 100%;
     }
 
-    /* Chat panel */
     .chat-section {
         width: 100%;
         height: 520px;
         min-height: 450px;
         max-height: none;
-
         overflow: hidden;
     }
 
-    #chatBox,
-    .chat-box {
+    #chatBox {
         min-height: 0;
         flex: 1 1 auto;
         overflow-y: auto;
     }
 
-    .message-area,
-    .message-input {
+    .message-area {
         flex-shrink: 0;
     }
 
-    .message-area input,
-    .message-input input {
+    .message-area input {
         font-size: 16px;
     }
 
-    /* Feature section */
     .features-section {
         display: flex;
         height: auto;
@@ -1123,7 +971,6 @@ footer {
         padding: 8px;
     }
 
-    /* Header */
     .header {
         min-height: 70px;
         padding: 5px;
@@ -1159,7 +1006,6 @@ footer {
         font-size: 12px;
     }
 
-    /* Hero banner */
     .hero-section {
         margin: 12px 0 16px;
         padding: 20px 16px;
@@ -1183,13 +1029,11 @@ footer {
         padding: 7px 10px;
     }
 
-    /* Main layout */
     .main-layout {
         gap: 14px;
         padding: 5px;
     }
 
-    /* Video section */
     .video-section {
         min-height: 550px;
         gap: 10px;
@@ -1228,74 +1072,19 @@ footer {
         height: 18px;
     }
 
-    /* Chat section */
-    .chat-section {
-        height: 490px;
-        min-height: 440px;
-        padding: 12px;
-        border-radius: 12px;
-    }
-
-    #status {
-        font-size: 13px;
-    }
-
-    #chatBox,
-    .chat-box {
-        padding: 10px;
-        margin-bottom: 10px;
-    }
-
-    .message {
-        max-width: 90%;
-        font-size: 13px;
-        padding: 10px 12px;
-    }
-
-    /* Message input */
-    .message-area,
-    .message-input {
-        gap: 6px;
-        padding: 0;
-        margin-bottom: 10px;
-    }
-
-    .message-area input,
-    .message-input input {
-        padding: 11px;
-        font-size: 16px;
-    }
-
-    .message-area button,
-    .message-input button {
-        padding: 10px 12px;
-    }
-
-    /* Safety buttons */
-    .safety-buttons {
+    /* Remote status */
+    .remote-media-status {
+        top: 9px;
+        left: 9px;
         gap: 5px;
     }
 
-    .safety-buttons button {
-        min-width: 0;
-        padding: 9px 4px;
-        font-size: 11px;
+    .remote-status-item {
+        font-size: 10px;
+        padding: 6px 7px;
     }
 
-    /* Feature cards */
-    .features-section {
-        gap: 10px;
-    }
-
-    .feature-card {
-        padding: 14px;
-    }
-
-    footer {
-        padding: 18px 5px 12px;
-    }
-
-    /* Search overlay on small phones */
+    /* Search animation */
     .search-panel {
         gap: 9px;
         padding: 12px;
@@ -1329,6 +1118,70 @@ footer {
 
     .cancel-search-btn {
         min-height: 42px;
+    }
+
+    /* Chat section */
+    .chat-section {
+        height: 490px;
+        min-height: 440px;
+        padding: 12px;
+        border-radius: 12px;
+    }
+
+    #status {
+        font-size: 13px;
+    }
+
+    #chatBox {
+        padding: 10px;
+        margin-bottom: 8px;
+    }
+
+    .message {
+        max-width: 90%;
+        font-size: 13px;
+        padding: 10px 12px;
+    }
+
+    .message-area {
+        gap: 6px;
+        padding: 0;
+        margin-bottom: 10px;
+    }
+
+    .message-area input {
+        padding: 11px;
+        font-size: 16px;
+    }
+
+    .message-area button {
+        padding: 10px 12px;
+    }
+
+    .typing-indicator {
+        font-size: 11px;
+    }
+
+    .safety-buttons {
+        gap: 5px;
+    }
+
+    .safety-buttons button {
+        min-width: 0;
+        padding: 9px 4px;
+        font-size: 11px;
+    }
+
+    .features-section {
+        gap: 10px;
+    }
+
+    .feature-card {
+        padding: 14px;
+    }
+
+    footer {
+        padding: 18px 5px 12px;
     }
 }
 
@@ -1388,57 +1241,6 @@ footer {
 }
 
 /* =========================================
-   FINAL PAGE SCROLLING FIX
-========================================= */
-
-html {
-    height: auto !important;
-    min-height: 100%;
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-}
-
-body {
-    height: auto !important;
-    min-height: 100vh;
-    overflow: visible !important;
-}
-
-.app {
-    height: auto !important;
-    min-height: 100vh;
-    overflow: visible !important;
-}
-
-.main-layout {
-    height: auto !important;
-    min-height: 0;
-    overflow: visible !important;
-}
-
-.chat-section {
-    overflow: hidden !important;
-}
-
-#chatBox,
-.chat-box {
-    overflow-x: hidden !important;
-    overflow-y: auto !important;
-
-    overscroll-behavior-y: auto !important;
-    -webkit-overflow-scrolling: touch;
-}
-
-.video-section,
-.features-section {
-    overflow: visible !important;
-}
-
-footer {
-    position: static !important;
-}
-
-/* =========================================
    ACCESSIBILITY
 ========================================= */
 
@@ -1448,10 +1250,10 @@ footer {
         scroll-behavior: auto;
     }
 
-    .search-panel,
     .search-ring,
     .search-icon,
-    .search-dots span {
+    .search-dots span,
+    .search-panel {
         animation: none !important;
     }
 

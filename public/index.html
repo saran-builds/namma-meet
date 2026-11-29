@@ -4,7 +4,6 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <meta name="theme-color" content="#101020">
     <meta name="description" content="Meet new people through random text and video chats on MEETON.">
 
@@ -16,43 +15,31 @@
 
 <div class="app">
 
-    <!-- =================================
-         HEADER
-    ================================== -->
-
+    <!-- HEADER -->
     <header class="header">
 
         <div class="brand-area">
-
             <div class="brand-mark" aria-hidden="true">M</div>
 
             <div>
                 <h1>MEETON</h1>
                 <p id="subtitle">Meet and chat with strangers</p>
             </div>
-
         </div>
 
         <div class="header-actions">
-
-            <label id="languageLabel" for="language">
-                Language:
-            </label>
+            <label id="languageLabel" for="language">Language:</label>
 
             <select id="language">
                 <option value="en">English</option>
                 <option value="ta">தமிழ்</option>
             </select>
-
         </div>
 
     </header>
 
 
-    <!-- =================================
-         WELCOME BANNER
-    ================================== -->
-
+    <!-- WELCOME BANNER -->
     <section class="hero-section" aria-labelledby="heroHeading">
 
         <div class="hero-content">
@@ -86,17 +73,11 @@
     </section>
 
 
-    <!-- =================================
-         MAIN CONTENT
-    ================================== -->
-
+    <!-- MAIN CONTENT -->
     <main class="main-layout">
 
 
-        <!-- =================================
-             VIDEO SECTION
-        ================================== -->
-
+        <!-- VIDEO SECTION -->
         <section class="video-section">
 
             <h2 data-en="Video Chat" data-ta="வீடியோ அரட்டை">
@@ -104,24 +85,14 @@
             </h2>
 
 
-            <!-- =================================
-                 YOUR CAMERA
-            ================================== -->
-
+            <!-- YOUR CAMERA -->
             <div class="video-box local-video-box">
 
-                <video
-                    id="localVideo"
-                    autoplay
-                    muted
-                    playsinline>
-                </video>
+                <video id="localVideo" autoplay muted playsinline></video>
 
                 <p id="youLabel">You</p>
 
-
                 <!-- CAMERA AND MICROPHONE CONTROLS -->
-
                 <div class="video-overlay-controls">
 
                     <button
@@ -149,28 +120,36 @@
             </div>
 
 
-            <!-- =================================
-                 STRANGER CAMERA
-                 SEARCH ANIMATION IS INSIDE HERE
-            ================================== -->
-
+            <!-- STRANGER CAMERA -->
             <div class="video-box remote-video-box">
 
-                <!-- Stranger's actual video -->
-
-                <video
-                    id="remoteVideo"
-                    autoplay
-                    playsinline>
-                </video>
+                <video id="remoteVideo" autoplay playsinline></video>
 
                 <p id="strangerLabel">Stranger</p>
 
+                <!-- STRANGER CAMERA AND MICROPHONE STATUS -->
+                <div
+                    id="remoteMediaStatus"
+                    class="remote-media-status"
+                    hidden
+                    aria-live="polite">
 
-                <!-- =================================
-                     STRANGER SEARCH PANEL
-                ================================== -->
+                    <span
+                        id="remoteCameraStatus"
+                        class="remote-status-item">
+                        📹 Camera On
+                    </span>
 
+                    <span
+                        id="remoteMicStatus"
+                        class="remote-status-item">
+                        🎙 Mic On
+                    </span>
+
+                </div>
+
+
+                <!-- STRANGER SEARCH ANIMATION -->
                 <div
                     id="searchPanel"
                     class="search-panel"
@@ -178,12 +157,9 @@
                     aria-live="polite"
                     aria-label="Stranger search">
 
-                    <!-- ANIMATED SEARCH ICON -->
-
                     <div class="search-animation">
 
                         <div class="search-ring ring-one"></div>
-
                         <div class="search-ring ring-two"></div>
 
                         <div class="search-icon" aria-hidden="true">
@@ -191,9 +167,6 @@
                         </div>
 
                     </div>
-
-
-                    <!-- SEARCH INFORMATION -->
 
                     <div class="search-info">
 
@@ -207,19 +180,11 @@
 
                     </div>
 
-
-                    <!-- ANIMATED SEARCHING DOTS -->
-
                     <div class="search-dots" aria-hidden="true">
-
                         <span></span>
                         <span></span>
                         <span></span>
-
                     </div>
-
-
-                    <!-- CANCEL SEARCH BUTTON -->
 
                     <button
                         type="button"
@@ -233,20 +198,14 @@
             </div>
 
 
-            <!-- =================================
-                 START AND NEXT BUTTONS
-            ================================== -->
-
+            <!-- START AND NEXT BUTTONS -->
             <div class="video-controls">
 
                 <button type="button" id="startBtn">
                     Start
                 </button>
 
-                <button
-                    type="button"
-                    id="nextBtn"
-                    disabled>
+                <button type="button" id="nextBtn" disabled>
                     Next Stranger
                 </button>
 
@@ -255,22 +214,16 @@
         </section>
 
 
-
-        <!-- =================================
-             TEXT CHAT SECTION
-        ================================== -->
-
+        <!-- TEXT CHAT SECTION -->
         <section class="chat-section">
 
             <h2 id="chatTitle">Text Chat</h2>
 
-            <p id="status">
+            <p id="status" aria-live="polite">
                 Click Start to find a stranger.
             </p>
 
-
             <!-- CHAT MESSAGES -->
-
             <div id="chatBox">
 
                 <p id="welcomeMessage">
@@ -279,18 +232,25 @@
 
             </div>
 
+            <!-- TYPING INDICATOR -->
+            <p
+                id="typingIndicator"
+                class="typing-indicator"
+                hidden
+                aria-live="polite">
+                Stranger is typing...
+            </p>
 
             <!-- MESSAGE INPUT -->
-
             <div class="message-area">
 
                 <input
                     type="text"
                     id="messageInput"
                     placeholder="Type your message..."
+                    maxlength="2000"
                     disabled
-                    autocomplete="off"
-                >
+                    autocomplete="off">
 
                 <button
                     type="button"
@@ -301,29 +261,18 @@
 
             </div>
 
-
             <!-- SAFETY BUTTONS -->
-
             <div class="safety-buttons">
 
-                <button
-                    type="button"
-                    id="endChatBtn"
-                    disabled>
+                <button type="button" id="endChatBtn" disabled>
                     End Chat
                 </button>
 
-                <button
-                    type="button"
-                    id="reportBtn"
-                    disabled>
+                <button type="button" id="reportBtn" disabled>
                     Report User
                 </button>
 
-                <button
-                    type="button"
-                    id="blockBtn"
-                    disabled>
+                <button type="button" id="blockBtn" disabled>
                     Block User
                 </button>
 
@@ -332,21 +281,12 @@
         </section>
 
 
-
-        <!-- =================================
-             FEATURE SECTION
-        ================================== -->
-
+        <!-- FEATURE SECTION -->
         <aside class="empty-section features-section">
 
-            <h2
-                data-en="Why MEETON?"
-                data-ta="ஏன் MEETON?">
+            <h2 data-en="Why MEETON?" data-ta="ஏன் MEETON?">
                 Why MEETON?
             </h2>
-
-
-            <!-- FEATURE 1 -->
 
             <div class="feature-card">
 
@@ -366,9 +306,6 @@
 
             </div>
 
-
-            <!-- FEATURE 2 -->
-
             <div class="feature-card">
 
                 <div class="feature-icon">📹</div>
@@ -386,9 +323,6 @@
                 </p>
 
             </div>
-
-
-            <!-- FEATURE 3 -->
 
             <div class="feature-card">
 
@@ -413,35 +347,18 @@
     </main>
 
 
-
-    <!-- =================================
-         FOOTER
-    ================================== -->
-
+    <!-- FOOTER -->
     <footer>
-
         <p>Connect. Chat. Make Friends.</p>
-
-        <p class="footer-brand">
-            Made with ❤️ MEETON
-        </p>
-
+        <p class="footer-brand">Made with ❤️ MEETON</p>
     </footer>
 
 </div>
 
-
-<!-- =================================
-     SOCKET.IO
-================================== -->
-
+<!-- SOCKET.IO -->
 <script src="/socket.io/socket.io.js"></script>
 
-
-<!-- =================================
-     MAIN JAVASCRIPT
-================================== -->
-
+<!-- MAIN JAVASCRIPT -->
 <script src="script.js"></script>
 
 </body>

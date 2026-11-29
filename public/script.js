@@ -9,6 +9,7 @@ const languageSelect = document.getElementById("language");
 const statusText = document.getElementById("status");
 const chatBox = document.getElementById("chatBox");
 const messageInput = document.getElementById("messageInput");
+const typingIndicator = document.getElementById("typingIndicator");
 
 const startBtn = document.getElementById("startBtn");
 const nextBtn = document.getElementById("nextBtn");
@@ -25,11 +26,14 @@ const endChatBtn = document.getElementById("endChatBtn");
 const reportBtn = document.getElementById("reportBtn");
 const blockBtn = document.getElementById("blockBtn");
 
-// Search panel elements
 const searchPanel = document.getElementById("searchPanel");
 const searchTitle = document.getElementById("searchTitle");
 const searchDescription = document.getElementById("searchDescription");
 const cancelSearchBtn = document.getElementById("cancelSearchBtn");
+
+const remoteMediaStatus = document.getElementById("remoteMediaStatus");
+const remoteCameraStatus = document.getElementById("remoteCameraStatus");
+const remoteMicStatus = document.getElementById("remoteMicStatus");
 
 // =====================================
 // CONNECTION VARIABLES
@@ -54,8 +58,23 @@ let reconnectTimer = null;
 let connectionFailureTimer = null;
 
 let iceRestartAttempts = 0;
-
 const MAX_ICE_RESTARTS = 2;
+
+let rtcConfiguration = {
+    iceServers: [
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun1.l.google.com:19302" }
+    ]
+};
+
+let iceServersLoaded = false;
+let remoteMediaState = null;
+
+let currentLanguage = "en";
+let currentStatusKey = "find";
+
+let typingTimer = null;
+let isTypingSent = false;
 
 // =====================================
 // LANGUAGE TRANSLATIONS
@@ -93,7 +112,7 @@ const translations = {
         connecting: "Stranger found! Connecting video and audio...",
         connected: "Video connected! You can now chat.",
         reconnecting: "Connection interrupted. Trying to reconnect...",
-
+        cancelling: "Cancelling your search...",
         disconnected: "Stranger disconnected. Your camera remains on. Click Start to find another.",
         ended: "You ended the chat.",
         blocked: "User blocked. Click Start to find another stranger.",
@@ -105,8 +124,18 @@ const translations = {
         searchTitle: "Finding someone for you...",
         searchDescription: "Searching for a stranger to connect with.",
         cancelSearch: "Cancel Search",
+
         cancellingSearch: "Cancelling search...",
-        cancellingDescription: "Please wait while we cancel your search."
+        cancellingDescription: "Please wait while we cancel your search.",
+
+        remoteCameraOn: "📹 Camera On",
+        remoteCameraOff: "📹 Camera Off",
+        remoteMicOn: "🎙 Mic On",
+        remoteMicOff: "🎙 Mic Muted",
+
+        typing: "Stranger is typing...",
+        rateLimited: "You're sending messages too quickly. Please slow down.",
+        reportLimited: "Too many reports. Please try again later."
     },
 
     ta: {
@@ -140,7 +169,7 @@ const translations = {
         connecting: "நபர் கிடைத்தார்! வீடியோ இணைக்கப்படுகிறது...",
         connected: "வீடியோ இணைக்கப்பட்டது! இப்போது அரட்டை செய்யலாம்.",
         reconnecting: "இணைப்பு துண்டிக்கப்பட்டது. மீண்டும் இணைக்க முயற்சிக்கிறோம்...",
-
+        cancelling: "தேடல் ரத்து செய்யப்படுகிறது...",
         disconnected: "மற்றவர் வெளியேறிவிட்டார். உங்கள் கேமரா இயக்கத்தில் உள்ளது. புதிய நபரைத் தேட Start அழுத்தவும்.",
         ended: "நீங்கள் அரட்டையை முடித்துவிட்டீர்கள்.",
         blocked: "பயனர் தடுக்கப்பட்டார். புதிய நபரைத் தேடுங்கள்.",
@@ -152,26 +181,36 @@ const translations = {
         searchTitle: "உங்களுக்காக ஒருவரைத் தேடுகிறோம்...",
         searchDescription: "அரட்டையாட ஒருவரைத் தேடுகிறோம்.",
         cancelSearch: "தேடலை ரத்து செய்",
+
         cancellingSearch: "தேடல் ரத்து செய்யப்படுகிறது...",
-        cancellingDescription: "உங்கள் தேடலை ரத்து செய்கிறோம். காத்திருக்கவும்."
+        cancellingDescription: "உங்கள் தேடலை ரத்து செய்கிறோம். காத்திருக்கவும்.",
+
+        remoteCameraOn: "📹 கேமரா இயக்கத்தில்",
+        remoteCameraOff: "📹 கேமரா நிறுத்தப்பட்டது",
+        remoteMicOn: "🎙 மைக் இயக்கத்தில்",
+        remoteMicOff: "🎙 மைக் முடக்கப்பட்டது",
+
+        typing: "மற்றவர் தட்டச்சு செய்கிறார்...",
+        rateLimited: "மிக வேகமாக செய்தி அனுப்புகிறீர்கள். சிறிது நேரம் காத்திருக்கவும்.",
+        reportLimited: "அதிக புகார்கள் சமர்ப்பிக்கப்பட்டுள்ளன. பின்னர் முயற்சிக்கவும்."
     }
 };
 
-let currentLanguage = "en";
+// =====================================
+// STATUS AND LANGUAGE
+// =====================================
 
 function t(key) {
     return translations[currentLanguage][key] || key;
 }
 
 function setStatus(key) {
+    currentStatusKey = key;
     statusText.textContent = t(key);
 }
 
-// =====================================
-// LANGUAGE UPDATE
-// =====================================
-
 function updateLanguage() {
+
     currentLanguage =
         languageSelect.value === "ta" ? "ta" : "en";
 
@@ -179,8 +218,6 @@ function updateLanguage() {
 
     document.getElementById("subtitle").textContent = t("subtitle");
     document.getElementById("languageLabel").textContent = t("language");
-    document.getElementById("youLabel").textContent = t("you");
-    document.getElementById("strangerLabel").textContent = t("stranger");
     document.getElementById("chatTitle").textContent = t("chatTitle");
     document.getElementById("welcomeMessage").textContent = t("welcome");
 
@@ -194,13 +231,20 @@ function updateLanguage() {
 
     messageInput.placeholder = t("placeholder");
 
-    // Translate homepage content.
+    // Translate homepage elements.
     document.querySelectorAll("[data-en][data-ta]").forEach(element => {
         element.textContent =
             element.getAttribute("data-" + currentLanguage);
     });
 
+    setStatus(currentStatusKey);
     updateSearchPanelText();
+    updateRemoteMediaStatus(remoteMediaState);
+
+    if (!typingIndicator.hidden) {
+        typingIndicator.textContent = t("typing");
+    }
+
     updateMediaButtons();
 }
 
@@ -223,6 +267,7 @@ function hideSearchPanel() {
 }
 
 function updateSearchPanelText() {
+
     if (isCancellingSearch) {
         searchTitle.textContent = t("cancellingSearch");
         searchDescription.textContent = t("cancellingDescription");
@@ -235,11 +280,60 @@ function updateSearchPanelText() {
 }
 
 // =====================================
-// INTERFACE CONTROLS
+// ICE SERVER CONFIGURATION
+// =====================================
+
+// The server returns STUN servers and, when configured,
+// short-lived TURN credentials.
+async function loadIceServers() {
+
+    try {
+        const response = await fetch("/api/ice-servers", {
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error("Unable to load ICE servers.");
+        }
+
+        const data = await response.json();
+
+        if (
+            Array.isArray(data.iceServers) &&
+            data.iceServers.length > 0
+        ) {
+            rtcConfiguration.iceServers = data.iceServers;
+        }
+
+        iceServersLoaded = true;
+
+        console.log(
+            "TURN configured:",
+            Boolean(data.turnConfigured)
+        );
+
+    } catch (error) {
+        console.warn("Using fallback STUN servers:", error);
+
+        iceServersLoaded = true;
+    }
+}
+
+// =====================================
+// CHAT INTERFACE
 // =====================================
 
 function setChatEnabled(enabled) {
-    const canChat = Boolean(enabled && isMatched);
+
+    const canChat = Boolean(
+        enabled &&
+        isMatched &&
+        peerConnection &&
+        (
+            peerConnection.iceConnectionState === "connected" ||
+            peerConnection.iceConnectionState === "completed"
+        )
+    );
 
     messageInput.disabled = !canChat;
     sendBtn.disabled = !canChat;
@@ -255,9 +349,32 @@ function setSafetyEnabled(enabled) {
 
 function clearChat() {
     chatBox.innerHTML = "";
+    hideTypingIndicator();
 }
 
-function showMessage(message, sender) {
+// =====================================
+// MESSAGE TIMESTAMPS
+// =====================================
+
+function formatMessageTime(timestamp) {
+
+    const date = new Date(timestamp || Date.now());
+
+    if (Number.isNaN(date.getTime())) {
+        return "";
+    }
+
+    return new Intl.DateTimeFormat(
+        currentLanguage === "ta" ? "ta-IN" : "en-IN",
+        {
+            hour: "2-digit",
+            minute: "2-digit"
+        }
+    ).format(date);
+}
+
+function showMessage(message, sender, timestamp = Date.now()) {
+
     const messageElement = document.createElement("div");
 
     messageElement.classList.add("message");
@@ -274,20 +391,95 @@ function showMessage(message, sender) {
         (sender === "You" ? t("you") : t("stranger")) + ": ";
 
     const textElement = document.createElement("span");
+
+    textElement.className = "message-text";
     textElement.textContent = message;
+
+    const timeElement = document.createElement("time");
+
+    timeElement.className = "message-time";
+    timeElement.dateTime = new Date(timestamp).toISOString();
+    timeElement.textContent = formatMessageTime(timestamp);
 
     messageElement.appendChild(senderElement);
     messageElement.appendChild(textElement);
+    messageElement.appendChild(timeElement);
+
+    hideTypingIndicator();
 
     chatBox.appendChild(messageElement);
+
     chatBox.scrollTop = chatBox.scrollHeight;
 }
+
+// =====================================
+// TYPING INDICATOR
+// =====================================
+
+function hideTypingIndicator() {
+    typingIndicator.hidden = true;
+}
+
+function showTypingIndicator() {
+    typingIndicator.textContent = t("typing");
+    typingIndicator.hidden = false;
+}
+
+function stopTyping() {
+
+    if (typingTimer) {
+        clearTimeout(typingTimer);
+        typingTimer = null;
+    }
+
+    if (isTypingSent && socket.connected && isMatched) {
+        socket.emit("stop-typing");
+    }
+
+    isTypingSent = false;
+}
+
+function handleLocalTyping() {
+
+    if (
+        !isMatched ||
+        !isVideoConnected ||
+        !socket.connected
+    ) {
+        return;
+    }
+
+    if (!isTypingSent) {
+        socket.emit("typing");
+        isTypingSent = true;
+    }
+
+    if (typingTimer) {
+        clearTimeout(typingTimer);
+    }
+
+    typingTimer = setTimeout(() => {
+        stopTyping();
+    }, 1000);
+}
+
+messageInput.addEventListener("input", handleLocalTyping);
+
+socket.on("partner-typing", () => {
+    if (!isMatched) return;
+    showTypingIndicator();
+});
+
+socket.on("partner-stop-typing", () => {
+    hideTypingIndicator();
+});
 
 // =====================================
 // SVG ICONS
 // =====================================
 
 const icons = {
+
     cameraOn: `
         <svg viewBox="0 0 24 24" aria-hidden="true">
             <rect x="3" y="6" width="13" height="12" rx="2"></rect>
@@ -324,10 +516,11 @@ const icons = {
 };
 
 // =====================================
-// CAMERA AND MICROPHONE ICON UPDATE
+// LOCAL MEDIA STATUS
 // =====================================
 
-function updateMediaButtons() {
+function getLocalMediaState() {
+
     const videoTrack = localStream
         ? localStream.getVideoTracks().find(
             track => track.readyState === "live"
@@ -340,13 +533,50 @@ function updateMediaButtons() {
         )
         : null;
 
-    const cameraIsOn = Boolean(videoTrack && videoTrack.enabled);
-    const microphoneIsOn = Boolean(audioTrack && audioTrack.enabled);
+    return {
+        cameraEnabled: Boolean(
+            videoTrack && videoTrack.enabled && !videoTrack.muted
+        ),
+
+        microphoneEnabled: Boolean(
+            audioTrack && audioTrack.enabled && !audioTrack.muted
+        )
+    };
+}
+
+function sendMediaState() {
+
+    if (!isMatched || !socket.connected) return;
+
+    socket.emit("media-state", getLocalMediaState());
+}
+
+function updateMediaButtons() {
+
+    const videoTrack = localStream
+        ? localStream.getVideoTracks().find(
+            track => track.readyState === "live"
+        )
+        : null;
+
+    const audioTrack = localStream
+        ? localStream.getAudioTracks().find(
+            track => track.readyState === "live"
+        )
+        : null;
+
+    const cameraIsOn = Boolean(
+        videoTrack && videoTrack.enabled
+    );
+
+    const microphoneIsOn = Boolean(
+        audioTrack && audioTrack.enabled
+    );
 
     cameraToggleBtn.disabled = !videoTrack;
     micToggleBtn.disabled = !audioTrack;
 
-    // CAMERA ICON
+    // Camera button.
     cameraToggleBtn.innerHTML = cameraIsOn
         ? icons.cameraOn
         : icons.cameraOff;
@@ -370,7 +600,7 @@ function updateMediaButtons() {
         Boolean(videoTrack && !cameraIsOn)
     );
 
-    // MICROPHONE ICON
+    // Microphone button.
     micToggleBtn.innerHTML = microphoneIsOn
         ? icons.micOn
         : icons.micOff;
@@ -400,18 +630,71 @@ function updateMediaButtons() {
 }
 
 // =====================================
+// REMOTE MEDIA STATUS
+// =====================================
+
+function updateRemoteMediaStatus(state) {
+
+    remoteMediaState = state;
+
+    if (!state || !isMatched) {
+        remoteMediaStatus.hidden = true;
+        return;
+    }
+
+    remoteMediaStatus.hidden = false;
+
+    remoteCameraStatus.textContent = state.cameraEnabled
+        ? t("remoteCameraOn")
+        : t("remoteCameraOff");
+
+    remoteMicStatus.textContent = state.microphoneEnabled
+        ? t("remoteMicOn")
+        : t("remoteMicOff");
+
+    remoteCameraStatus.classList.toggle(
+        "is-off",
+        !state.cameraEnabled
+    );
+
+    remoteMicStatus.classList.toggle(
+        "is-off",
+        !state.microphoneEnabled
+    );
+}
+
+socket.on("partner-media-state", state => {
+
+    if (!isMatched) return;
+
+    if (
+        !state ||
+        typeof state.cameraEnabled !== "boolean" ||
+        typeof state.microphoneEnabled !== "boolean"
+    ) {
+        return;
+    }
+
+    updateRemoteMediaStatus(state);
+});
+
+// =====================================
 // CAMERA AND MICROPHONE
 // =====================================
 
 async function startVideo() {
+
     if (
         localStream &&
-        localStream.getTracks().some(
+        localStream.getTracks().length > 0 &&
+        localStream.getTracks().every(
             track => track.readyState === "live"
         )
     ) {
         localVideo.srcObject = localStream;
+
         updateMediaButtons();
+
         return;
     }
 
@@ -431,6 +714,19 @@ async function startVideo() {
 
     localVideo.srcObject = localStream;
 
+    // Detect device or track failures.
+    localStream.getTracks().forEach(track => {
+
+        track.addEventListener("ended", () => {
+
+            updateMediaButtons();
+            sendMediaState();
+
+            console.warn(track.kind + " track ended.");
+        });
+
+    });
+
     try {
         await localVideo.play();
     } catch (error) {
@@ -438,22 +734,26 @@ async function startVideo() {
     }
 
     updateMediaButtons();
-
-    console.log("Camera and microphone started.");
 }
 
 function stopLocalCamera() {
+
     if (localStream) {
-        localStream.getTracks().forEach(track => track.stop());
+        localStream.getTracks().forEach(track => {
+            track.stop();
+        });
+
         localStream = null;
     }
 
     localVideo.srcObject = null;
+
     updateMediaButtons();
 }
 
 // Camera toggle.
 cameraToggleBtn.addEventListener("click", () => {
+
     if (!localStream) return;
 
     const track = localStream.getVideoTracks().find(
@@ -465,12 +765,12 @@ cameraToggleBtn.addEventListener("click", () => {
     track.enabled = !track.enabled;
 
     updateMediaButtons();
-
-    console.log("Camera enabled:", track.enabled);
+    sendMediaState();
 });
 
 // Microphone toggle.
 micToggleBtn.addEventListener("click", () => {
+
     if (!localStream) return;
 
     const track = localStream.getAudioTracks().find(
@@ -482,30 +782,15 @@ micToggleBtn.addEventListener("click", () => {
     track.enabled = !track.enabled;
 
     updateMediaButtons();
-
-    console.log("Microphone enabled:", track.enabled);
+    sendMediaState();
 });
 
 // =====================================
-// WEBRTC CONFIGURATION
-// =====================================
-
-const rtcConfiguration = {
-    iceServers: [
-        {
-            urls: "stun:stun.l.google.com:19302"
-        },
-        {
-            urls: "stun:stun1.l.google.com:19302"
-        }
-    ]
-};
-
-// =====================================
-// CONNECTION TIMERS
+// WEBRTC CONNECTION TIMERS
 // =====================================
 
 function clearConnectionTimers() {
+
     if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
@@ -518,39 +803,49 @@ function clearConnectionTimers() {
 }
 
 function scheduleConnectionFailure(pc) {
+
     if (connectionFailureTimer) return;
 
     connectionFailureTimer = setTimeout(() => {
+
         connectionFailureTimer = null;
 
         if (peerConnection !== pc || !isMatched) return;
 
         const state = pc.iceConnectionState;
 
-        if (state !== "connected" && state !== "completed") {
+        if (
+            state !== "connected" &&
+            state !== "completed"
+        ) {
             setChatEnabled(false);
             setStatus("videoFailed");
         }
+
     }, 15000);
 }
 
 // =====================================
-// ICE RECONNECTION
+// ICE RESTART
 // =====================================
 
 async function restartIceConnection(pc) {
+
     if (
         !isMatched ||
         peerConnection !== pc ||
         !isInitiator ||
-        iceRestartAttempts >= MAX_ICE_RESTARTS
+        iceRestartAttempts >= 2
     ) {
         return;
     }
 
     if (pc.signalingState !== "stable") {
+
         if (!reconnectTimer) {
+
             reconnectTimer = setTimeout(() => {
+
                 reconnectTimer = null;
 
                 if (
@@ -559,6 +854,7 @@ async function restartIceConnection(pc) {
                 ) {
                     restartIceConnection(pc);
                 }
+
             }, 1500);
         }
 
@@ -568,6 +864,7 @@ async function restartIceConnection(pc) {
     iceRestartAttempts++;
 
     try {
+
         setStatus("reconnecting");
 
         const offer = await pc.createOffer({
@@ -581,6 +878,7 @@ async function restartIceConnection(pc) {
         socket.emit("video-offer", pc.localDescription);
 
     } catch (error) {
+
         console.error("ICE restart error:", error);
     }
 }
@@ -590,13 +888,17 @@ async function restartIceConnection(pc) {
 // =====================================
 
 function handleIceConnectionState(pc) {
+
     if (peerConnection !== pc || !isMatched) return;
 
     const state = pc.iceConnectionState;
 
     console.log("ICE connection state:", state);
 
-    if (state === "connected" || state === "completed") {
+    if (
+        state === "connected" ||
+        state === "completed"
+    ) {
         clearConnectionTimers();
 
         iceRestartAttempts = 0;
@@ -608,21 +910,26 @@ function handleIceConnectionState(pc) {
     }
 
     if (state === "checking") {
+
         setChatEnabled(false);
         setStatus("connecting");
 
         scheduleConnectionFailure(pc);
+
         return;
     }
 
     if (state === "disconnected") {
+
         setChatEnabled(false);
         setStatus("reconnecting");
 
         scheduleConnectionFailure(pc);
 
         if (isInitiator && !reconnectTimer) {
+
             reconnectTimer = setTimeout(() => {
+
                 reconnectTimer = null;
 
                 if (
@@ -631,6 +938,7 @@ function handleIceConnectionState(pc) {
                 ) {
                     restartIceConnection(pc);
                 }
+
             }, 4000);
         }
 
@@ -638,6 +946,7 @@ function handleIceConnectionState(pc) {
     }
 
     if (state === "failed") {
+
         setChatEnabled(false);
         setStatus("reconnecting");
 
@@ -654,6 +963,7 @@ function handleIceConnectionState(pc) {
 // =====================================
 
 async function flushPendingCandidates(pc) {
+
     if (
         peerConnection !== pc ||
         !pc.remoteDescription
@@ -664,11 +974,15 @@ async function flushPendingCandidates(pc) {
     const candidates = pendingCandidates.splice(0);
 
     for (const candidate of candidates) {
+
         try {
+
             await pc.addIceCandidate(
                 new RTCIceCandidate(candidate)
             );
+
         } catch (error) {
+
             console.error("Pending ICE candidate error:", error);
         }
     }
@@ -679,6 +993,7 @@ async function flushPendingCandidates(pc) {
 // =====================================
 
 function createPeerConnection() {
+
     if (peerConnection) return peerConnection;
 
     if (!localStream) {
@@ -690,19 +1005,24 @@ function createPeerConnection() {
     peerConnection = pc;
 
     remoteStream = new MediaStream();
+
     remoteVideo.srcObject = remoteStream;
 
+    // Send our local media tracks.
     localStream.getTracks().forEach(track => {
         pc.addTrack(track, localStream);
     });
 
-    // Receive stranger video and audio.
+    // Receive remote media.
     pc.ontrack = event => {
-        const tracks = event.streams && event.streams.length
-            ? event.streams[0].getTracks()
-            : [event.track];
 
-        tracks.forEach(track => {
+        const incomingTracks =
+            event.streams && event.streams.length > 0
+                ? event.streams[0].getTracks()
+                : [event.track];
+
+        incomingTracks.forEach(track => {
+
             const alreadyAdded = remoteStream
                 .getTracks()
                 .some(existing => existing.id === track.id);
@@ -713,12 +1033,13 @@ function createPeerConnection() {
         });
 
         remoteVideo.play().catch(error => {
-            console.log("Remote video playback:", error);
+            console.warn("Remote video playback:", error);
         });
     };
 
     // Send ICE candidates.
     pc.onicecandidate = event => {
+
         if (
             event.candidate &&
             isMatched &&
@@ -731,12 +1052,17 @@ function createPeerConnection() {
         }
     };
 
+    // Monitor connectivity.
     pc.oniceconnectionstatechange = () => {
         handleIceConnectionState(pc);
     };
 
     pc.onconnectionstatechange = () => {
-        console.log("WebRTC state:", pc.connectionState);
+
+        console.log(
+            "WebRTC connection state:",
+            pc.connectionState
+        );
     };
 
     return pc;
@@ -747,15 +1073,18 @@ function createPeerConnection() {
 // =====================================
 
 function closePeerConnection() {
+
     clearConnectionTimers();
 
     if (peerConnection) {
+
         peerConnection.onconnectionstatechange = null;
         peerConnection.oniceconnectionstatechange = null;
         peerConnection.onicecandidate = null;
         peerConnection.ontrack = null;
 
         peerConnection.close();
+
         peerConnection = null;
     }
 
@@ -776,6 +1105,7 @@ function closePeerConnection() {
 // =====================================
 
 async function maybeCreateOffer() {
+
     if (
         !isMatched ||
         !isInitiator ||
@@ -790,6 +1120,7 @@ async function maybeCreateOffer() {
     const pc = peerConnection;
 
     try {
+
         offerCreated = true;
 
         const offer = await pc.createOffer();
@@ -801,7 +1132,9 @@ async function maybeCreateOffer() {
         socket.emit("video-offer", pc.localDescription);
 
     } catch (error) {
+
         offerCreated = false;
+
         console.error("Offer error:", error);
     }
 }
@@ -811,7 +1144,14 @@ async function maybeCreateOffer() {
 // =====================================
 
 startBtn.addEventListener("click", async () => {
-    if (isSearching || isCancellingSearch || isMatched) return;
+
+    if (
+        isSearching ||
+        isCancellingSearch ||
+        isMatched
+    ) {
+        return;
+    }
 
     if (!socket.connected) {
         setStatus("socketDisconnected");
@@ -823,12 +1163,15 @@ startBtn.addEventListener("click", async () => {
     setStatus("cameraStarting");
 
     try {
-        // Open or reuse the camera.
+
+        // Open or reuse local camera and microphone.
         await startVideo();
 
         if (!socket.connected) {
+
             startBtn.disabled = false;
             setStatus("socketDisconnected");
+
             return;
         }
 
@@ -843,6 +1186,7 @@ startBtn.addEventListener("click", async () => {
         socket.emit("start-chat");
 
     } catch (error) {
+
         console.error("Camera error:", error);
 
         stopLocalCamera();
@@ -850,6 +1194,7 @@ startBtn.addEventListener("click", async () => {
         startBtn.disabled = false;
 
         hideSearchPanel();
+
         setStatus("cameraError");
 
         alert(t("cameraError"));
@@ -861,49 +1206,53 @@ startBtn.addEventListener("click", async () => {
 // =====================================
 
 socket.on("waiting", () => {
+
     if (!isSearching || isCancellingSearch) return;
 
-    showSearchPanel();
     setStatus("waiting");
+    showSearchPanel();
 });
 
 // =====================================
-// CANCEL SEARCH BUTTON
+// CANCEL SEARCH
 // =====================================
 
 cancelSearchBtn.addEventListener("click", () => {
+
     if (!isSearching || isCancellingSearch) return;
 
     if (!socket.connected) {
+
         resetChat(false);
+
         setStatus("socketDisconnected");
+
         return;
     }
 
     isCancellingSearch = true;
 
     cancelSearchBtn.disabled = true;
+
     updateSearchPanelText();
 
-    // Server removes us from the waiting queue.
+    setStatus("cancelling");
+
     socket.emit("cancel-search");
 });
 
-// =====================================
-// SERVER CONFIRMS CANCELLED SEARCH
-// =====================================
-
+// Server confirms cancellation.
 socket.on("search-cancelled", () => {
+
     if (!isCancellingSearch) return;
 
-    // Also handles a match that happened just before cancellation.
     resetChat(false);
 
     clearChat();
 
     setStatus("find");
 
-    // Camera and microphone remain active.
+    // The user's camera and microphone remain active.
 });
 
 // =====================================
@@ -912,14 +1261,16 @@ socket.on("search-cancelled", () => {
 
 socket.on("matched", async data => {
 
-    // If the user is cancelling, do not start a new video call.
-    // The server will clean up the matched pair.
+    // Ignore a match if the user is cancelling.
+    // The server will disconnect that just-created pair.
     if (isCancellingSearch) return;
 
     isMatched = true;
     isSearching = false;
 
     hideSearchPanel();
+
+    updateRemoteMediaStatus(null);
 
     isInitiator = Boolean(data && data.initiator);
 
@@ -937,6 +1288,14 @@ socket.on("matched", async data => {
     setStatus("connecting");
 
     try {
+
+        // Load temporary TURN credentials when configured.
+        if (!iceServersLoaded) {
+            await loadIceServers();
+        }
+
+        if (!isMatched) return;
+
         if (!localStream) {
             await startVideo();
         }
@@ -945,16 +1304,21 @@ socket.on("matched", async data => {
 
         createPeerConnection();
 
+        // Share our current camera and microphone state.
+        sendMediaState();
+
         socket.emit("video-ready");
 
         await maybeCreateOffer();
 
     } catch (error) {
+
         console.error("Match video error:", error);
 
         socket.emit("end-chat");
 
         resetChat(true);
+
         setStatus("cameraError");
     }
 });
@@ -964,6 +1328,7 @@ socket.on("matched", async data => {
 // =====================================
 
 socket.on("partner-video-ready", async () => {
+
     if (!isMatched) return;
 
     partnerVideoReady = true;
@@ -976,9 +1341,11 @@ socket.on("partner-video-ready", async () => {
 // =====================================
 
 socket.on("video-offer", async offer => {
+
     if (!isMatched) return;
 
     try {
+
         const pc = peerConnection || createPeerConnection();
 
         if (pc.signalingState !== "stable") {
@@ -1001,6 +1368,7 @@ socket.on("video-offer", async offer => {
         socket.emit("video-answer", pc.localDescription);
 
     } catch (error) {
+
         console.error("Offer handling error:", error);
     }
 });
@@ -1010,6 +1378,7 @@ socket.on("video-offer", async offer => {
 // =====================================
 
 socket.on("video-answer", async answer => {
+
     const pc = peerConnection;
 
     if (
@@ -1021,6 +1390,7 @@ socket.on("video-answer", async answer => {
     }
 
     try {
+
         await pc.setRemoteDescription(
             new RTCSessionDescription(answer)
         );
@@ -1028,6 +1398,7 @@ socket.on("video-answer", async answer => {
         await flushPendingCandidates(pc);
 
     } catch (error) {
+
         console.error("Answer handling error:", error);
     }
 });
@@ -1037,9 +1408,11 @@ socket.on("video-answer", async answer => {
 // =====================================
 
 socket.on("video-candidate", async candidate => {
+
     if (!isMatched) return;
 
     try {
+
         if (
             peerConnection &&
             peerConnection.remoteDescription
@@ -1052,6 +1425,7 @@ socket.on("video-candidate", async candidate => {
         }
 
     } catch (error) {
+
         console.error("ICE candidate error:", error);
     }
 });
@@ -1061,6 +1435,7 @@ socket.on("video-candidate", async candidate => {
 // =====================================
 
 function sendMessage() {
+
     const message = messageInput.value.trim();
 
     if (
@@ -1072,32 +1447,86 @@ function sendMessage() {
         return;
     }
 
-    const state = peerConnection.iceConnectionState;
+    const iceState = peerConnection.iceConnectionState;
 
-    if (state !== "connected" && state !== "completed") {
+    if (
+        iceState !== "connected" &&
+        iceState !== "completed"
+    ) {
         return;
     }
 
-    showMessage(message, "You");
+    const submittedMessage = message;
 
-    socket.emit("send-message", message);
+    sendBtn.disabled = true;
 
-    messageInput.value = "";
-    messageInput.focus();
+    socket.emit("send-message", submittedMessage, response => {
+
+        if (!response || !response.ok) {
+
+            sendBtn.disabled = !isVideoConnected;
+
+            if (response?.reason === "rate-limit") {
+                setStatus("rateLimited");
+            }
+
+            return;
+        }
+
+        if (!isMatched) return;
+
+        showMessage(
+            submittedMessage,
+            "You",
+            response.timestamp
+        );
+
+        messageInput.value = "";
+
+        stopTyping();
+
+        setStatus("connected");
+
+        sendBtn.disabled = !isVideoConnected;
+
+        messageInput.focus();
+    });
 }
 
 sendBtn.addEventListener("click", sendMessage);
 
 messageInput.addEventListener("keydown", event => {
+
     if (event.key === "Enter") {
+        event.preventDefault();
         sendMessage();
     }
 });
 
-socket.on("chat-message", message => {
+// Receive messages from stranger.
+socket.on("chat-message", payload => {
+
     if (!isMatched || !isVideoConnected) return;
 
-    showMessage(message, "Stranger");
+    const message =
+        typeof payload === "string"
+            ? payload
+            : payload?.text;
+
+    const timestamp =
+        typeof payload === "string"
+            ? Date.now()
+            : payload?.timestamp;
+
+    if (typeof message !== "string") return;
+
+    showMessage(message, "Stranger", timestamp);
+});
+
+// Message rate limit notification.
+socket.on("message-rate-limited", () => {
+
+    setStatus("rateLimited");
 });
 
 // =====================================
@@ -1105,18 +1534,26 @@ socket.on("chat-message", message => {
 // =====================================
 
 function resetChat(stopCamera = false) {
+
+    stopTyping();
+
     isMatched = false;
     isSearching = false;
     isCancellingSearch = false;
 
     isInitiator = false;
+
     partnerVideoReady = false;
     offerCreated = false;
 
     hideSearchPanel();
+    hideTypingIndicator();
+
+    updateRemoteMediaStatus(null);
+
     closePeerConnection();
 
-    // Camera stays active unless explicitly requested to stop.
+    // Stop local media only when requested.
     if (stopCamera) {
         stopLocalCamera();
     }
@@ -1137,9 +1574,10 @@ function resetChat(stopCamera = false) {
 // =====================================
 
 nextBtn.addEventListener("click", () => {
+
     if (!isMatched || !socket.connected) return;
 
-    // Close old connection but preserve local camera and mic.
+    // Close previous connection but keep local media.
     resetChat(false);
 
     clearChat();
@@ -1149,6 +1587,7 @@ nextBtn.addEventListener("click", () => {
     startBtn.disabled = true;
 
     setStatus("waiting");
+
     showSearchPanel();
 
     socket.emit("next-stranger");
@@ -1159,11 +1598,14 @@ nextBtn.addEventListener("click", () => {
 // =====================================
 
 endChatBtn.addEventListener("click", () => {
+
     if (!isMatched) return;
 
     socket.emit("end-chat");
 
     resetChat(true);
+
+    clearChat();
 
     setStatus("ended");
 });
@@ -1173,6 +1615,7 @@ endChatBtn.addEventListener("click", () => {
 // =====================================
 
 socket.on("partner-left", () => {
+
     resetChat(false);
 
     clearChat();
@@ -1185,7 +1628,10 @@ socket.on("partner-left", () => {
 // =====================================
 
 socket.on("chat-ended", () => {
+
     resetChat(true);
+
+    clearChat();
 
     setStatus("ended");
 });
@@ -1195,6 +1641,7 @@ socket.on("chat-ended", () => {
 // =====================================
 
 reportBtn.addEventListener("click", () => {
+
     if (!isMatched) return;
 
     const reason = prompt(
@@ -1229,11 +1676,16 @@ socket.on("report-received", () => {
     alert("Thank you. Your report has been received.");
 });
 
+socket.on("report-rate-limited", () => {
+    alert(t("reportLimited"));
+});
+
 // =====================================
 // BLOCK USER
 // =====================================
 
 blockBtn.addEventListener("click", () => {
+
     if (!isMatched) return;
 
     const confirmed = confirm(
@@ -1246,6 +1698,8 @@ blockBtn.addEventListener("click", () => {
 
     resetChat(true);
 
+    clearChat();
+
     setStatus("blocked");
 });
 
@@ -1254,6 +1708,7 @@ socket.on("block-confirmed", () => {
 });
 
 socket.on("partner-blocked", () => {
+
     resetChat(false);
 
     clearChat();
@@ -1266,8 +1721,11 @@ socket.on("partner-blocked", () => {
 // =====================================
 
 socket.on("disconnect", () => {
+
     if (isMatched || isSearching || isCancellingSearch) {
+
         resetChat(false);
+
         clearChat();
     }
 
@@ -1275,6 +1733,7 @@ socket.on("disconnect", () => {
 });
 
 socket.on("connect", () => {
+
     if (!isMatched && !isSearching) {
         setStatus("find");
     }
@@ -1284,13 +1743,15 @@ socket.on("connect", () => {
 // INITIAL SETTINGS
 // =====================================
 
-hideSearchPanel();
-
 setChatEnabled(false);
 setSafetyEnabled(false);
 
 startBtn.disabled = false;
 nextBtn.disabled = true;
+
+hideSearchPanel();
+hideTypingIndicator();
+updateRemoteMediaStatus(null);
 
 updateLanguage();
 updateMediaButtons();
