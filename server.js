@@ -1,11 +1,21 @@
 
+require("dotenv").config();
+
 const express = require("express");
 const http = require("http");
 const path = require("path");
 const crypto = require("crypto");
 const { Server } = require("socket.io");
 
+const { pool, initializeDatabase } = require("./database");
+
 const app = express();
+
+app.set("trust proxy", 1);
+
+app.use(express.json({ limit: "10kb" }));
+app.use(express.static(path.join(__dirname, "public")));
+
 const server = http.createServer(app);
 
 const io = new Server(server, {
@@ -14,13 +24,18 @@ const io = new Server(server, {
     pingTimeout: 20000
 });
 
-app.use(express.static(path.join(__dirname, "public")));
-
 // =====================================
 // SERVER CONFIGURATION
 // =====================================
 
 const PORT = process.env.PORT || 3000;
+
+const ANON_COOKIE_NAME = "meeton_anon";
+const ANON_COOKIE_SECRET = process.env.ANON_COOKIE_SECRET || "";
+
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+const ADMIN_SESSION_COOKIE = "meeton_admin_session";
+const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
 const RECENT_MATCH_COOLDOWN_MS = 20000;
 const RECENT_MATCH_FALLBACK_MS = 20000;
@@ -31,6 +46,13 @@ const ALLOWED_REPORT_REASONS = [
     "Nudity or sexual content",
     "Spam or scam",
     "Other"
+];
+
+const ALLOWED_REPORT_STATUSES = [
+    "pending",
+    "reviewed",
+    "dismissed",
+    "actioned"
 ];
 
 // =====================================
@@ -48,15 +70,18 @@ const queueRetryTimers = new Map();
 const messageLimits = new Map();
 const reportLimits = new Map();
 
+const adminSessions = new Map();
+const adminLoginAttempts = new Map();
 
 // =====================================
 // RATE LIMIT HELPER
 // =====================================
 
-function allowRateLimit(store, socketId, maxEvents, windowMs) {
+function allowRateLimit(store, key, maxEvents, windowMs) {
+
     const now = Date.now();
 
-    let entry = store.get(socketId);
+    let entry = store.get(key);
 
     if (!entry || now >= entry.resetAt) {
         entry = {
@@ -66,30 +91,646 @@ function allowRateLimit(store, socketId, maxEvents, windowMs) {
     }
 
     if (entry.count >= maxEvents) {
-        store.set(socketId, entry);
+        store.set(key, entry);
         return false;
     }
 
     entry.count++;
-    store.set(socketId, entry);
+    store.set(key, entry);
 
     return true;
 }
-
 
 // =====================================
 // ACKNOWLEDGEMENT HELPER
 // =====================================
 
 function reply(ack, result) {
+
     if (typeof ack === "function") {
         ack(result);
     }
 }
 
+// =====================================
+// COOKIE HELPERS
+// =====================================
+
+function getCookieValue(cookieHeader, name) {
+
+    if (!cookieHeader) return null;
+
+    const prefix = `${name}=`;
+
+    const cookie = cookieHeader
+        .split(";")
+        .map(value => value.trim())
+        .find(value => value.startsWith(prefix));
+
+    if (!cookie) return null;
+
+    try {
+        return decodeURIComponent(
+            cookie.slice(prefix.length)
+        );
+    } catch {
+        return null;
+    }
+}
+
+function isSecureRequest(req) {
+
+    const forwardedProtocol = String(
+        req.headers["x-forwarded-proto"] || ""
+    )
+        .split(",")[0]
+        .trim()
+        .toLowerCase();
+
+    return req.secure || forwardedProtocol === "https";
+}
 
 // =====================================
-// BLOCK HELPERS
+// SAME-ORIGIN SECURITY CHECK
+// =====================================
+
+function isSameOriginRequest(req) {
+
+    const origin = req.get("origin");
+    const host = req.get("host");
+
+    if (!origin || !host) return false;
+
+    try {
+
+        const suppliedOrigin = new URL(origin);
+
+        const expectedOrigin = new URL(
+            `${req.protocol}://${host}`
+        );
+
+        return suppliedOrigin.origin === expectedOrigin.origin;
+
+    } catch {
+        return false;
+    }
+}
+
+// =====================================
+// ANONYMOUS IDENTITY
+// =====================================
+
+function signAnonymousId(userId) {
+
+    return crypto
+        .createHmac("sha256", ANON_COOKIE_SECRET)
+        .update(userId)
+        .digest("base64url");
+}
+
+function verifyAnonymousCookie(cookieValue) {
+
+    if (!cookieValue || !ANON_COOKIE_SECRET) {
+        return null;
+    }
+
+    const separator = cookieValue.lastIndexOf(".");
+
+    if (separator === -1) return null;
+
+    const userId = cookieValue.slice(0, separator);
+    const signature = cookieValue.slice(separator + 1);
+
+    const uuidPattern =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    if (!uuidPattern.test(userId)) return null;
+
+    const expectedSignature = signAnonymousId(userId);
+
+    const expectedBuffer = Buffer.from(expectedSignature);
+    const actualBuffer = Buffer.from(signature);
+
+    if (expectedBuffer.length !== actualBuffer.length) {
+        return null;
+    }
+
+    if (!crypto.timingSafeEqual(
+        expectedBuffer,
+        actualBuffer
+    )) {
+        return null;
+    }
+
+    return userId;
+}
+
+// =====================================
+// DATABASE HEALTH CHECK
+// =====================================
+
+app.get("/api/db-health", async (req, res) => {
+
+    res.set("Cache-Control", "no-store");
+
+    try {
+
+        await pool.query("SELECT 1");
+
+        res.json({
+            ok: true,
+            database: "connected"
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Database health check failed:",
+            error.message
+        );
+
+        res.status(503).json({
+            ok: false,
+            database: "unavailable"
+        });
+    }
+});
+
+// =====================================
+// CREATE OR RESTORE ANONYMOUS IDENTITY
+// =====================================
+
+app.get("/api/identity", async (req, res) => {
+
+    res.set("Cache-Control", "no-store, private");
+
+    try {
+
+        if (!ANON_COOKIE_SECRET) {
+            return res.status(503).json({
+                ok: false,
+                error: "Anonymous identity is not configured."
+            });
+        }
+
+        const existingCookie = getCookieValue(
+            req.headers.cookie,
+            ANON_COOKIE_NAME
+        );
+
+        let userId = verifyAnonymousCookie(existingCookie);
+
+        // Create a new identity if necessary.
+        if (!userId) {
+
+            userId = crypto.randomUUID();
+
+            const signature = signAnonymousId(userId);
+
+            const cookieValue = `${userId}.${signature}`;
+
+            const attributes = [
+                `${ANON_COOKIE_NAME}=${encodeURIComponent(cookieValue)}`,
+                "Path=/",
+                "HttpOnly",
+                "SameSite=Lax",
+                "Max-Age=31536000"
+            ];
+
+            if (isSecureRequest(req)) {
+                attributes.push("Secure");
+            }
+
+            res.setHeader(
+                "Set-Cookie",
+                attributes.join("; ")
+            );
+        }
+
+        // Save the identity or update its last-seen timestamp.
+        await pool.query(`
+            INSERT INTO anonymous_users (user_id)
+            VALUES ($1)
+            ON CONFLICT (user_id)
+            DO UPDATE SET last_seen_at = NOW()
+        `, [userId]);
+
+        // Never expose the UUID to frontend JavaScript.
+        res.json({
+            ok: true
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Anonymous identity error:",
+            error.message
+        );
+
+        res.status(500).json({
+            ok: false,
+            error: "Unable to initialize anonymous identity."
+        });
+    }
+});
+
+// =====================================
+// SOCKET.IO IDENTITY VERIFICATION
+// =====================================
+
+io.use(async (socket, next) => {
+
+    try {
+
+        const cookieValue = getCookieValue(
+            socket.handshake.headers.cookie,
+            ANON_COOKIE_NAME
+        );
+
+        const userId = verifyAnonymousCookie(cookieValue);
+
+        if (!userId) {
+            return next(
+                new Error("anonymous_identity_required")
+            );
+        }
+
+        const result = await pool.query(`
+            UPDATE anonymous_users
+            SET last_seen_at = NOW()
+            WHERE user_id = $1
+            RETURNING user_id
+        `, [userId]);
+
+        if (result.rowCount !== 1) {
+            return next(
+                new Error("anonymous_identity_not_found")
+            );
+        }
+
+        socket.data.userId = userId;
+        socket.data.searching = false;
+        socket.data.isFindingMatch = false;
+
+        next();
+
+    } catch (error) {
+
+        console.error(
+            "Socket identity verification failed:",
+            error.message
+        );
+
+        next(
+            new Error("anonymous_identity_failed")
+        );
+    }
+});
+
+// =====================================
+// ADMIN COOKIE HELPERS
+// =====================================
+
+function setAdminCookie(req, res, token, maxAge) {
+
+    const attributes = [
+        `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}`,
+        "Path=/api/admin",
+        "HttpOnly",
+        "SameSite=Strict",
+        `Max-Age=${maxAge}`
+    ];
+
+    if (isSecureRequest(req)) {
+        attributes.push("Secure");
+    }
+
+    res.setHeader(
+        "Set-Cookie",
+        attributes.join("; ")
+    );
+}
+
+function clearAdminCookie(req, res) {
+    setAdminCookie(req, res, "", 0);
+}
+
+// =====================================
+// ADMIN AUTHENTICATION MIDDLEWARE
+// =====================================
+
+function requireAdmin(req, res, next) {
+
+    res.set("Cache-Control", "no-store, private");
+
+    const token = getCookieValue(
+        req.headers.cookie,
+        ADMIN_SESSION_COOKIE
+    );
+
+    const session = token
+        ? adminSessions.get(token)
+        : null;
+
+    if (!session || session.expiresAt <= Date.now()) {
+
+        if (token) {
+            adminSessions.delete(token);
+        }
+
+        clearAdminCookie(req, res);
+
+        return res.status(401).json({
+            ok: false,
+            error: "Admin authentication required."
+        });
+    }
+
+    req.adminSessionToken = token;
+
+    next();
+}
+
+// =====================================
+// ADMIN LOGIN
+// =====================================
+
+app.post("/api/admin/login", (req, res) => {
+
+    if (!isSameOriginRequest(req)) {
+        return res.status(403).json({
+            ok: false,
+            error: "Invalid request origin."
+        });
+    }
+
+    if (!ADMIN_PASSWORD) {
+        return res.status(503).json({
+            ok: false,
+            error: "Admin login is not configured."
+        });
+    }
+
+    const ip = req.ip || "unknown";
+
+    // Five login attempts per 15 minutes per IP.
+    if (!allowRateLimit(
+        adminLoginAttempts,
+        ip,
+        5,
+        15 * 60 * 1000
+    )) {
+        return res.status(429).json({
+            ok: false,
+            error: "Too many login attempts. Try again later."
+        });
+    }
+
+    const suppliedPassword = req.body?.password;
+
+    if (
+        typeof suppliedPassword !== "string" ||
+        suppliedPassword.length > 256
+    ) {
+        return res.status(400).json({
+            ok: false,
+            error: "Invalid password."
+        });
+    }
+
+    const suppliedHash = crypto
+        .createHash("sha256")
+        .update(suppliedPassword)
+        .digest();
+
+    const expectedHash = crypto
+        .createHash("sha256")
+        .update(ADMIN_PASSWORD)
+        .digest();
+
+    if (!crypto.timingSafeEqual(
+        suppliedHash,
+        expectedHash
+    )) {
+        return res.status(401).json({
+            ok: false,
+            error: "Incorrect admin password."
+        });
+    }
+
+    // Clear failed attempts after successful login.
+    adminLoginAttempts.delete(ip);
+
+    // Clean expired sessions.
+    for (const [existingToken, session] of adminSessions.entries()) {
+
+        if (session.expiresAt <= Date.now()) {
+            adminSessions.delete(existingToken);
+        }
+    }
+
+    // Create a new random admin session.
+    const token = crypto.randomBytes(32).toString("hex");
+
+    const expiresAt = Date.now() + ADMIN_SESSION_TTL_MS;
+
+    adminSessions.set(token, {
+        expiresAt
+    });
+
+    setAdminCookie(
+        req,
+        res,
+        token,
+        Math.floor(ADMIN_SESSION_TTL_MS / 1000)
+    );
+
+    res.json({
+        ok: true
+    });
+});
+
+// =====================================
+// CHECK ADMIN SESSION
+// =====================================
+
+app.get("/api/admin/session", requireAdmin, (req, res) => {
+
+    res.json({
+        ok: true,
+        authenticated: true
+    });
+});
+
+// =====================================
+// ADMIN VIEW REPORTS
+// =====================================
+
+app.get("/api/admin/reports", requireAdmin, async (req, res) => {
+
+    const status = req.query.status || "pending";
+
+    if (!["all", ...ALLOWED_REPORT_STATUSES].includes(status)) {
+        return res.status(400).json({
+            ok: false,
+            error: "Invalid report status."
+        });
+    }
+
+    try {
+
+        let result;
+
+        if (status === "all") {
+
+            result = await pool.query(`
+                SELECT
+                    id,
+                    reporter_id,
+                    reported_user_id,
+                    reason,
+                    status,
+                    created_at
+                FROM reports
+                ORDER BY created_at DESC
+                LIMIT 200
+            `);
+
+        } else {
+
+            result = await pool.query(`
+                SELECT
+                    id,
+                    reporter_id,
+                    reported_user_id,
+                    reason,
+                    status,
+                    created_at
+                FROM reports
+                WHERE status = $1
+                ORDER BY created_at DESC
+                LIMIT 200
+            `, [status]);
+        }
+
+        res.json({
+            ok: true,
+            reports: result.rows
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Admin report retrieval failed:",
+            error.message
+        );
+
+        res.status(500).json({
+            ok: false,
+            error: "Unable to load reports."
+        });
+    }
+});
+
+// =====================================
+// ADMIN UPDATE REPORT STATUS
+// =====================================
+
+app.patch(
+    "/api/admin/reports/:id/status",
+    requireAdmin,
+    async (req, res) => {
+
+        if (!isSameOriginRequest(req)) {
+            return res.status(403).json({
+                ok: false,
+                error: "Invalid request origin."
+            });
+        }
+
+        const reportId = req.params.id;
+        const newStatus = req.body?.status;
+
+        if (!/^\d+$/.test(reportId)) {
+            return res.status(400).json({
+                ok: false,
+                error: "Invalid report ID."
+            });
+        }
+
+        if (!ALLOWED_REPORT_STATUSES.includes(newStatus)) {
+            return res.status(400).json({
+                ok: false,
+                error: "Invalid report status."
+            });
+        }
+
+        try {
+
+            const result = await pool.query(`
+                UPDATE reports
+                SET status = $1
+                WHERE id = $2
+                RETURNING
+                    id,
+                    reporter_id,
+                    reported_user_id,
+                    reason,
+                    status,
+                    created_at
+            `, [newStatus, reportId]);
+
+            if (result.rowCount === 0) {
+                return res.status(404).json({
+                    ok: false,
+                    error: "Report not found."
+                });
+            }
+
+            res.json({
+                ok: true,
+                report: result.rows[0]
+            });
+
+        } catch (error) {
+
+            console.error(
+                "Admin report update failed:",
+                error.message
+            );
+
+            res.status(500).json({
+                ok: false,
+                error: "Unable to update report."
+            });
+        }
+    }
+);
+
+// =====================================
+// ADMIN LOGOUT
+// =====================================
+
+app.post("/api/admin/logout", requireAdmin, (req, res) => {
+
+    if (!isSameOriginRequest(req)) {
+        return res.status(403).json({
+            ok: false,
+            error: "Invalid request origin."
+        });
+    }
+
+    adminSessions.delete(req.adminSessionToken);
+
+    clearAdminCookie(req, res);
+
+    res.json({
+        ok: true
+    });
+});
+
+// =====================================
+// BLOCK DATABASE HELPERS
 // =====================================
 
 function getPairKey(user1, user2) {
@@ -100,12 +741,47 @@ function isBlocked(user1, user2) {
     return blockedPairs.has(getPairKey(user1, user2));
 }
 
+async function getBlockedUserIds(userId) {
+
+    const result = await pool.query(`
+        SELECT blocked_id AS user_id
+        FROM user_blocks
+        WHERE blocker_id = $1
+
+        UNION
+
+        SELECT blocker_id AS user_id
+        FROM user_blocks
+        WHERE blocked_id = $1
+    `, [userId]);
+
+    return new Set(
+        result.rows.map(row => row.user_id)
+    );
+}
+
+async function areUsersBlocked(user1, user2) {
+
+    const result = await pool.query(`
+        SELECT EXISTS (
+            SELECT 1
+            FROM user_blocks
+            WHERE
+                (blocker_id = $1 AND blocked_id = $2)
+                OR
+                (blocker_id = $2 AND blocked_id = $1)
+        ) AS blocked
+    `, [user1, user2]);
+
+    return result.rows[0].blocked;
+}
 
 // =====================================
 // RECENT MATCH HELPERS
 // =====================================
 
 function recordRecentMatch(user1, user2) {
+
     if (!recentPartners.has(user1)) {
         recentPartners.set(user1, new Map());
     }
@@ -121,6 +797,7 @@ function recordRecentMatch(user1, user2) {
 }
 
 function isRecentlyMatched(user1, user2) {
+
     const lastMatch = recentPartners.get(user1)?.get(user2);
 
     if (!lastMatch) return false;
@@ -128,21 +805,34 @@ function isRecentlyMatched(user1, user2) {
     return Date.now() - lastMatch < RECENT_MATCH_COOLDOWN_MS;
 }
 
-function removeRecentMatchesForUser(socketId) {
-    recentPartners.delete(socketId);
+function recentMatchesCleanup() {
 
-    for (const history of recentPartners.values()) {
-        history.delete(socketId);
+    const cutoff = Date.now() - RECENT_MATCH_COOLDOWN_MS;
+
+    for (const [userId, history] of recentPartners.entries()) {
+
+        for (const [partnerId, timestamp] of history.entries()) {
+
+            if (timestamp < cutoff) {
+                history.delete(partnerId);
+            }
+        }
+
+        if (history.size === 0) {
+            recentPartners.delete(userId);
+        }
     }
 }
-
 
 // =====================================
 // WAITING QUEUE HELPERS
 // =====================================
 
 function removeFromWaiting(socketId) {
-    waitingUsers = waitingUsers.filter(id => id !== socketId);
+
+    waitingUsers = waitingUsers.filter(
+        id => id !== socketId
+    );
 
     const timer = queueRetryTimers.get(socketId);
 
@@ -152,25 +842,26 @@ function removeFromWaiting(socketId) {
     }
 }
 
-
 // =====================================
 // RECENT MATCH FALLBACK
 // =====================================
 
 function scheduleRecentMatchFallback(socket) {
+
     if (queueRetryTimers.has(socket.id)) return;
 
     const timer = setTimeout(() => {
+
         queueRetryTimers.delete(socket.id);
 
         if (!waitingUsers.includes(socket.id)) return;
+        if (!socket.data.searching) return;
         if (partners.has(socket.id)) return;
 
         const activeSocket = io.sockets.sockets.get(socket.id);
 
         if (!activeSocket) return;
 
-        // After waiting, allow a recent match if no alternative exists.
         findMatch(activeSocket, true);
 
     }, RECENT_MATCH_FALLBACK_MS);
@@ -178,20 +869,28 @@ function scheduleRecentMatchFallback(socket) {
     queueRetryTimers.set(socket.id, timer);
 }
 
-
 // =====================================
 // DISCONNECT PARTNER
 // =====================================
 
 function disconnectPartner(socket, notify = true) {
+
     const partnerId = partners.get(socket.id);
 
     if (!partnerId) return;
+
+    const partnerSocket = io.sockets.sockets.get(partnerId);
 
     partners.delete(socket.id);
     partners.delete(partnerId);
 
     socket.data.isTyping = false;
+    socket.data.searching = false;
+
+    if (partnerSocket) {
+        partnerSocket.data.isTyping = false;
+        partnerSocket.data.searching = false;
+    }
 
     if (notify) {
         io.to(partnerId).emit("partner-stop-typing");
@@ -199,111 +898,222 @@ function disconnectPartner(socket, notify = true) {
     }
 }
 
-
 // =====================================
 // FIND A STRANGER
 // =====================================
 
-function findMatch(socket, allowRecentMatches = false) {
+async function findMatch(socket, allowRecentMatches = false) {
 
     if (!io.sockets.sockets.has(socket.id)) return;
-
+    if (!socket.data.searching) return;
     if (partners.has(socket.id)) return;
+    if (socket.data.isFindingMatch) return;
 
-    // Remove duplicate entries and any old retry timer.
+    socket.data.isFindingMatch = true;
+
     removeFromWaiting(socket.id);
 
-    const queuedUsers = [...new Set(waitingUsers)];
+    try {
 
-    const availableUsers = queuedUsers.filter(userId => {
-        return (
-            userId !== socket.id &&
-            io.sockets.sockets.has(userId) &&
-            !isBlocked(socket.id, userId) &&
-            !partners.has(userId)
+        // Load this user's permanent blocks.
+        const blockedUserIds = await getBlockedUserIds(
+            socket.data.userId
         );
-    });
 
-    // Prefer strangers the user has not recently met.
-    const freshUsers = availableUsers.filter(userId => {
-        return !isRecentlyMatched(socket.id, userId);
-    });
+        if (!io.sockets.sockets.has(socket.id)) return;
+        if (!socket.data.searching) return;
+        if (partners.has(socket.id)) return;
 
-    let candidates = freshUsers;
+        const queuedUsers = [...new Set(waitingUsers)];
 
-    // If no alternative exists after the waiting period,
-    // allow a recent match instead of keeping users waiting forever.
-    if (candidates.length === 0 && allowRecentMatches) {
-        candidates = availableUsers;
-    }
+        const availableUsers = queuedUsers.filter(userId => {
 
-    // No eligible stranger available.
-    if (candidates.length === 0) {
+            const candidateSocket = io.sockets.sockets.get(userId);
 
-        if (!waitingUsers.includes(socket.id)) {
-            waitingUsers.push(socket.id);
-        }
+            if (!candidateSocket) return false;
 
-        socket.emit("waiting");
+            const candidateIdentity = candidateSocket.data.userId;
 
-        // Retry later if available users are only recent matches.
+            return (
+                userId !== socket.id &&
+                candidateSocket.data.searching === true &&
+                waitingUsers.includes(userId) &&
+                !partners.has(userId) &&
+                candidateIdentity !== socket.data.userId &&
+                !blockedUserIds.has(candidateIdentity) &&
+                !isBlocked(socket.id, userId)
+            );
+        });
+
+        const freshUsers = availableUsers.filter(userId => {
+            return !isRecentlyMatched(socket.id, userId);
+        });
+
+        let candidates = freshUsers;
+
+        // Allow recent matches if no alternative exists.
         if (
-            availableUsers.length > 0 &&
-            freshUsers.length === 0 &&
-            !allowRecentMatches
+            candidates.length === 0 &&
+            allowRecentMatches
         ) {
-            scheduleRecentMatchFallback(socket);
+            candidates = availableUsers;
         }
 
-        console.log("User waiting:", socket.id);
+        // No eligible stranger available.
+        if (candidates.length === 0) {
 
-        return;
-    }
+            if (!waitingUsers.includes(socket.id)) {
+                waitingUsers.push(socket.id);
+            }
 
-    // Select a random stranger.
-    const randomIndex = Math.floor(
-        Math.random() * candidates.length
-    );
+            socket.emit("waiting");
 
-    const partnerId = candidates[randomIndex];
+            if (
+                availableUsers.length > 0 &&
+                freshUsers.length === 0 &&
+                !allowRecentMatches
+            ) {
+                scheduleRecentMatchFallback(socket);
+            }
 
-    // Remove both users from the queue.
-    removeFromWaiting(socket.id);
-    removeFromWaiting(partnerId);
+            console.log("User waiting:", socket.id);
 
-    // Create a pair.
-    partners.set(socket.id, partnerId);
-    partners.set(partnerId, socket.id);
+            return;
+        }
 
-    socket.data.isTyping = false;
+        // Randomize candidate order.
+        candidates = [...candidates].sort(
+            () => Math.random() - 0.5
+        );
 
-    const partnerSocket = io.sockets.sockets.get(partnerId);
+        let partnerId = null;
+        let partnerSocket = null;
 
-    if (partnerSocket) {
+        // Recheck blocks in PostgreSQL before matching.
+        for (const candidateId of candidates) {
+
+            if (
+                !io.sockets.sockets.has(socket.id) ||
+                !socket.data.searching ||
+                partners.has(socket.id)
+            ) {
+                return;
+            }
+
+            const candidateSocket =
+                io.sockets.sockets.get(candidateId);
+
+            if (
+                !candidateSocket ||
+                !candidateSocket.data.searching ||
+                !waitingUsers.includes(candidateId) ||
+                partners.has(candidateId)
+            ) {
+                continue;
+            }
+
+            const candidateIdentity = candidateSocket.data.userId;
+
+            if (
+                !candidateIdentity ||
+                candidateIdentity === socket.data.userId
+            ) {
+                continue;
+            }
+
+            const pairBlocked = await areUsersBlocked(
+                socket.data.userId,
+                candidateIdentity
+            );
+
+            if (pairBlocked) continue;
+
+            // Verify the sockets are still eligible after the query.
+            if (
+                !io.sockets.sockets.has(socket.id) ||
+                !socket.data.searching ||
+                partners.has(socket.id) ||
+                !io.sockets.sockets.has(candidateId) ||
+                !candidateSocket.data.searching ||
+                partners.has(candidateId)
+            ) {
+                continue;
+            }
+
+            partnerId = candidateId;
+            partnerSocket = candidateSocket;
+
+            break;
+        }
+
+        if (!partnerId || !partnerSocket) {
+
+            if (!waitingUsers.includes(socket.id)) {
+                waitingUsers.push(socket.id);
+            }
+
+            socket.emit("waiting");
+
+            return;
+        }
+
+        // Remove both users from the queue.
+        removeFromWaiting(socket.id);
+        removeFromWaiting(partnerId);
+
+        // Mark both users as no longer searching.
+        socket.data.searching = false;
+        partnerSocket.data.searching = false;
+
+        socket.data.isTyping = false;
         partnerSocket.data.isTyping = false;
+
+        // Create the match.
+        partners.set(socket.id, partnerId);
+        partners.set(partnerId, socket.id);
+
+        recordRecentMatch(socket.id, partnerId);
+
+        // Notify both users.
+        io.to(socket.id).emit("matched", {
+            initiator: true
+        });
+
+        io.to(partnerId).emit("matched", {
+            initiator: false
+        });
+
+        console.log(
+            "MEETON users matched:",
+            socket.id,
+            partnerId
+        );
+
+    } catch (error) {
+
+        console.error(
+            "Database matching error:",
+            error.message
+        );
+
+        socket.data.searching = false;
+
+        removeFromWaiting(socket.id);
+
+        socket.emit("matching-error");
+
+    } finally {
+
+        socket.data.isFindingMatch = false;
     }
-
-    recordRecentMatch(socket.id, partnerId);
-
-    // Notify both users.
-    io.to(socket.id).emit("matched", {
-        initiator: true
-    });
-
-    io.to(partnerId).emit("matched", {
-        initiator: false
-    });
-
-    console.log("MEETON users matched:", socket.id, partnerId);
 }
 
-
 // =====================================
-// TEMPORARY TURN CREDENTIAL ENDPOINT
+// ICE SERVER CONFIGURATION
 // =====================================
 
-// This follows the TURN REST shared-secret convention.
-// Your TURN provider must support this credential format.
+// STUN is used by default.
+// TURN remains optional.
 
 app.get("/api/ice-servers", (req, res) => {
 
@@ -369,7 +1179,6 @@ app.get("/api/ice-servers", (req, res) => {
     });
 });
 
-
 // =====================================
 // SOCKET CONNECTION
 // =====================================
@@ -378,8 +1187,10 @@ io.on("connection", socket => {
 
     socket.data.isTyping = false;
 
-    console.log("MEETON user connected:", socket.id);
-
+    console.log(
+        "MEETON user connected:",
+        socket.id
+    );
 
     // =================================
     // START SEARCH
@@ -389,14 +1200,15 @@ io.on("connection", socket => {
 
         if (partners.has(socket.id)) return;
 
-        if (waitingUsers.includes(socket.id)) {
+        if (socket.data.searching) {
             socket.emit("waiting");
             return;
         }
 
+        socket.data.searching = true;
+
         findMatch(socket);
     });
-
 
     // =================================
     // CANCEL SEARCH
@@ -406,16 +1218,16 @@ io.on("connection", socket => {
 
         console.log("Search cancelled:", socket.id);
 
+        socket.data.searching = false;
+
         removeFromWaiting(socket.id);
 
-        // Handle a match created just before cancellation.
         if (partners.has(socket.id)) {
             disconnectPartner(socket);
         }
 
         socket.emit("search-cancelled");
     });
-
 
     // =================================
     // NEXT STRANGER
@@ -427,15 +1239,18 @@ io.on("connection", socket => {
 
         disconnectPartner(socket);
 
+        socket.data.searching = true;
+
         findMatch(socket);
     });
-
 
     // =================================
     // END CHAT
     // =================================
 
     socket.on("end-chat", () => {
+
+        socket.data.searching = false;
 
         removeFromWaiting(socket.id);
 
@@ -444,9 +1259,8 @@ io.on("connection", socket => {
         socket.emit("chat-ended");
     });
 
-
     // =================================
-    // TEXT MESSAGES WITH RATE LIMITING
+    // TEXT MESSAGES
     // =================================
 
     socket.on("send-message", (message, ack) => {
@@ -479,7 +1293,6 @@ io.on("connection", socket => {
             return;
         }
 
-        // Limit to 8 messages per 10 seconds.
         if (!allowRateLimit(messageLimits, socket.id, 8, 10000)) {
 
             reply(ack, {
@@ -499,9 +1312,10 @@ io.on("connection", socket => {
 
         io.to(partnerId).emit("chat-message", payload);
 
-        // Stop the typing indicator after sending.
         if (socket.data.isTyping) {
+
             socket.data.isTyping = false;
+
             io.to(partnerId).emit("partner-stop-typing");
         }
 
@@ -510,7 +1324,6 @@ io.on("connection", socket => {
             timestamp: payload.timestamp
         });
     });
-
 
     // =================================
     // TYPING INDICATOR
@@ -540,7 +1353,6 @@ io.on("connection", socket => {
         }
     });
 
-
     // =================================
     // CAMERA AND MICROPHONE STATUS
     // =================================
@@ -564,7 +1376,6 @@ io.on("connection", socket => {
         });
     });
 
-
     // =================================
     // VIDEO SIGNALING
     // =================================
@@ -577,7 +1388,6 @@ io.on("connection", socket => {
             io.to(partnerId).emit("partner-video-ready");
         }
     });
-
 
     socket.on("video-offer", offer => {
 
@@ -596,7 +1406,6 @@ io.on("connection", socket => {
         io.to(partnerId).emit("video-offer", offer);
     });
 
-
     socket.on("video-answer", answer => {
 
         const partnerId = partners.get(socket.id);
@@ -613,7 +1422,6 @@ io.on("connection", socket => {
 
         io.to(partnerId).emit("video-answer", answer);
     });
-
 
     socket.on("video-candidate", candidate => {
 
@@ -632,7 +1440,6 @@ io.on("connection", socket => {
         io.to(partnerId).emit("video-candidate", candidate);
     });
 
-
     socket.on("end-video", () => {
 
         const partnerId = partners.get(socket.id);
@@ -642,66 +1449,156 @@ io.on("connection", socket => {
         }
     });
 
-
     // =================================
-    // REPORT USER
+    // PERMANENT REPORT USER
     // =================================
 
-    socket.on("report-user", reason => {
+    socket.on("report-user", async reason => {
 
-        if (!ALLOWED_REPORT_REASONS.includes(reason)) return;
-
-        const partnerId = partners.get(socket.id);
-
-        if (!partnerId) return;
-
-        // Limit report submissions per session.
-        if (!allowRateLimit(reportLimits, socket.id, 3, 600000)) {
-            socket.emit("report-rate-limited");
+        if (!ALLOWED_REPORT_REASONS.includes(reason)) {
             return;
         }
 
-        console.log("MEETON USER REPORT:", {
-            reporter: socket.id,
-            reportedUser: partnerId,
-            reason,
-            time: new Date().toISOString()
-        });
+        const partnerId = partners.get(socket.id);
 
-        // Reports are logged, not permanently stored yet.
-        socket.emit("report-received");
+        if (!partnerId) return;
+
+        const partnerSocket =
+            io.sockets.sockets.get(partnerId);
+
+        if (!partnerSocket) return;
+
+        const reporterId = socket.data.userId;
+        const reportedUserId = partnerSocket.data.userId;
+
+        if (
+            !reporterId ||
+            !reportedUserId ||
+            reporterId === reportedUserId
+        ) {
+            socket.emit("report-failed");
+            return;
+        }
+
+        if (!allowRateLimit(reportLimits, socket.id, 3, 600000)) {
+
+            socket.emit("report-rate-limited");
+
+            return;
+        }
+
+        try {
+
+            await pool.query(`
+                INSERT INTO reports (
+                    reporter_id,
+                    reported_user_id,
+                    reason
+                )
+                VALUES ($1, $2, $3)
+            `, [
+                reporterId,
+                reportedUserId,
+                reason
+            ]);
+
+            console.log("MEETON report saved successfully.");
+
+            socket.emit("report-received");
+
+        } catch (error) {
+
+            console.error(
+                "Failed to save report:",
+                error.message
+            );
+
+            socket.emit("report-failed");
+        }
     });
 
-
     // =================================
-    // BLOCK USER
+    // PERMANENT BLOCK USER
     // =================================
 
-    socket.on("block-user", () => {
+    socket.on("block-user", async () => {
 
         const partnerId = partners.get(socket.id);
 
         if (!partnerId) return;
 
-        blockedPairs.add(
-            getPairKey(socket.id, partnerId)
-        );
+        const partnerSocket =
+            io.sockets.sockets.get(partnerId);
 
-        partners.delete(socket.id);
-        partners.delete(partnerId);
+        if (!partnerSocket) {
+            socket.emit("block-failed");
+            return;
+        }
 
-        removeFromWaiting(socket.id);
-        removeFromWaiting(partnerId);
+        const blockerId = socket.data.userId;
+        const blockedId = partnerSocket.data.userId;
 
-        socket.data.isTyping = false;
+        if (
+            !blockerId ||
+            !blockedId ||
+            blockerId === blockedId
+        ) {
+            socket.emit("block-failed");
+            return;
+        }
 
-        io.to(partnerId).emit("partner-blocked");
+        try {
 
-        socket.emit("block-confirmed");
+            // Save the block first.
+            await pool.query(`
+                INSERT INTO user_blocks (
+                    blocker_id,
+                    blocked_id
+                )
+                VALUES ($1, $2)
+                ON CONFLICT (blocker_id, blocked_id)
+                DO NOTHING
+            `, [blockerId, blockedId]);
 
-        console.log("MEETON user blocked:", socket.id, partnerId);
+            blockedPairs.add(
+                getPairKey(socket.id, partnerId)
+            );
+
+            // Disconnect only if they are still this pair.
+            if (
+                partners.get(socket.id) === partnerId &&
+                partners.get(partnerId) === socket.id
+            ) {
+
+                partners.delete(socket.id);
+                partners.delete(partnerId);
+
+                removeFromWaiting(socket.id);
+                removeFromWaiting(partnerId);
+
+                socket.data.isTyping = false;
+                socket.data.searching = false;
+
+                partnerSocket.data.isTyping = false;
+                partnerSocket.data.searching = false;
+
+                io.to(partnerId).emit("partner-blocked");
+            }
+
+            socket.emit("block-confirmed");
+
+            console.log("MEETON permanent block saved.");
+
+        } catch (error) {
+
+            console.error(
+                "Failed to save block:",
+                error.message
+            );
+
+            socket.emit("block-failed");
+        }
     });
-
 
     // =================================
     // DISCONNECT
@@ -709,7 +1606,12 @@ io.on("connection", socket => {
 
     socket.on("disconnect", () => {
 
-        console.log("MEETON user disconnected:", socket.id);
+        console.log(
+            "MEETON user disconnected:",
+            socket.id
+        );
+
+        socket.data.searching = false;
 
         removeFromWaiting(socket.id);
 
@@ -725,35 +1627,50 @@ io.on("connection", socket => {
 
 });
 
-
-// =====================================
-// REMOVE EXPIRED MATCH HISTORY
-// =====================================
-
-function recentMatchesCleanup() {
-
-    const cutoff = Date.now() - RECENT_MATCH_COOLDOWN_MS;
-
-    for (const [userId, history] of recentPartners.entries()) {
-
-        for (const [partnerId, timestamp] of history.entries()) {
-
-            if (timestamp < cutoff) {
-                history.delete(partnerId);
-            }
-        }
-
-        if (history.size === 0) {
-            recentPartners.delete(userId);
-        }
-    }
-}
-
-
 // =====================================
 // START SERVER
 // =====================================
 
-server.listen(PORT, "0.0.0.0", () => {
-    console.log(`MEETON server running on port ${PORT}`);
-});
+async function startServer() {
+
+    try {
+
+        // Validate private configuration.
+        if (ANON_COOKIE_SECRET.length < 32) {
+            throw new Error(
+                "ANON_COOKIE_SECRET must contain at least 32 characters."
+            );
+        }
+
+        if (ADMIN_PASSWORD.length < 16) {
+            throw new Error(
+                "ADMIN_PASSWORD must contain at least 16 characters."
+            );
+        }
+
+        // Connect to Neon and initialize tables.
+        await initializeDatabase();
+
+        console.log(
+            "MEETON database initialization successful."
+        );
+
+        server.listen(PORT, "0.0.0.0", () => {
+
+            console.log(
+                `MEETON server running on port ${PORT}`
+            );
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Failed to initialize MEETON:",
+            error.message
+        );
+
+        process.exit(1);
+    }
+}
+
+startServer();

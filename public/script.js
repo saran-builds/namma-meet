@@ -1,5 +1,7 @@
 
-const socket = io();
+const socket = io({
+    autoConnect: false
+});
 
 // =====================================
 // HTML ELEMENTS
@@ -283,8 +285,6 @@ function updateSearchPanelText() {
 // ICE SERVER CONFIGURATION
 // =====================================
 
-// The server returns STUN servers and, when configured,
-// short-lived TURN credentials.
 async function loadIceServers() {
 
     try {
@@ -835,7 +835,7 @@ async function restartIceConnection(pc) {
         !isMatched ||
         peerConnection !== pc ||
         !isInitiator ||
-        iceRestartAttempts >= 2
+        iceRestartAttempts >= MAX_ICE_RESTARTS
     ) {
         return;
     }
@@ -1252,7 +1252,7 @@ socket.on("search-cancelled", () => {
 
     setStatus("find");
 
-    // The user's camera and microphone remain active.
+    // Camera and microphone remain active.
 });
 
 // =====================================
@@ -1262,7 +1262,6 @@ socket.on("search-cancelled", () => {
 socket.on("matched", async data => {
 
     // Ignore a match if the user is cancelling.
-    // The server will disconnect that just-created pair.
     if (isCancellingSearch) return;
 
     isMatched = true;
@@ -1289,7 +1288,7 @@ socket.on("matched", async data => {
 
     try {
 
-        // Load temporary TURN credentials when configured.
+        // Load STUN servers and TURN credentials when configured.
         if (!iceServersLoaded) {
             await loadIceServers();
         }
@@ -1304,7 +1303,7 @@ socket.on("matched", async data => {
 
         createPeerConnection();
 
-        // Share our current camera and microphone state.
+        // Share camera and microphone state.
         sendMediaState();
 
         socket.emit("video-ready");
@@ -1734,9 +1733,22 @@ socket.on("disconnect", () => {
 
 socket.on("connect", () => {
 
+    console.log("MEETON Socket.IO connected:", socket.id);
+
     if (!isMatched && !isSearching) {
         setStatus("find");
     }
+});
+
+// Show useful connection errors in the browser console.
+socket.on("connect_error", error => {
+
+    console.error(
+        "MEETON Socket.IO connection error:",
+        error.message
+    );
+
+    setStatus("socketDisconnected");
 });
 
 // =====================================
@@ -1757,3 +1769,56 @@ updateLanguage();
 updateMediaButtons();
 
 setStatus("find");
+
+// =====================================
+// INITIALIZE ANONYMOUS USER SESSION
+// =====================================
+
+async function initializeAnonymousSession() {
+
+    try {
+
+        console.log("Initializing MEETON anonymous session...");
+
+        const response = await fetch("/api/identity", {
+            method: "GET",
+            credentials: "same-origin",
+            cache: "no-store"
+        });
+
+        if (!response.ok) {
+            throw new Error(
+                `Identity initialization failed: HTTP ${response.status}`
+            );
+        }
+
+        const data = await response.json();
+
+        if (!data.ok) {
+            throw new Error(
+                "Anonymous identity could not be initialized."
+            );
+        }
+
+        console.log("MEETON anonymous identity initialized.");
+
+        // Connect Socket.IO only after the browser receives
+        // its anonymous identity cookie.
+        socket.connect();
+
+    } catch (error) {
+
+        console.error(
+            "MEETON anonymous session initialization failed:",
+            error
+        );
+
+        setStatus("socketDisconnected");
+
+        // Keep Socket.IO disconnected.
+        // The user can refresh after the server problem is fixed.
+    }
+}
+
+// Start anonymous identity initialization.
+initializeAnonymousSession();

@@ -1,0 +1,211 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>MEETON | Admin Dashboard</title>
+
+    <link rel="stylesheet" href="/admin.css">
+    <script src="/admin.js" defer></script>
+</head>
+
+<body>
+
+    <header class="topbar">
+        <div class="brand">
+            <div class="brand-logo">M</div>
+            <div>
+                <h1>MEETON</h1>
+                <p>ADMINISTRATION</p>
+            </div>
+        </div>
+
+        <a href="/" class="back-link">Back to website</a>
+    </header>
+
+    <main class="page-shell">
+
+        <!-- LOGIN VIEW -->
+        <section id="loginView" class="login-card">
+
+            <div class="eyebrow">PRIVATE ADMIN ACCESS</div>
+
+            <div class="login-icon">🔐</div>
+
+            <h2>Welcome Back</h2>
+
+            <p class="muted">
+                Sign in to manage MEETON user reports.
+            </p>
+
+            <form id="loginForm">
+
+                <label for="adminPassword">Admin Password</label>
+
+                <div class="password-wrapper">
+                    <input
+                        type="password"
+                        id="adminPassword"
+                        placeholder="Enter your admin password"
+                        autocomplete="current-password"
+                        maxlength="256"
+                        required
+                    >
+
+                    <button
+                        type="button"
+                        id="togglePassword"
+                        class="toggle-password"
+                    >
+                        Show
+                    </button>
+                </div>
+
+                <button
+                    type="submit"
+                    id="loginButton"
+                    class="primary-button"
+                >
+                    Sign In
+                </button>
+
+                <p
+                    id="loginMessage"
+                    class="message"
+                    role="alert"
+                    aria-live="polite"
+                ></p>
+
+            </form>
+
+        </section>
+
+
+        <!-- DASHBOARD VIEW -->
+        <section id="dashboardView" hidden>
+
+            <div class="dashboard-heading">
+
+                <div>
+                    <div class="eyebrow">MEETON MODERATION</div>
+                    <h2>Admin Dashboard</h2>
+                    <p class="muted">
+                        Review and manage reports submitted by users.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    id="logoutButton"
+                    class="secondary-button"
+                >
+                    Log Out
+                </button>
+
+            </div>
+
+
+            <!-- SUMMARY -->
+            <section class="summary-grid">
+
+                <article class="summary-card">
+                    <span>Total reports displayed</span>
+                    <strong id="reportCount">0</strong>
+                </article>
+
+                <article class="summary-card">
+                    <span>Pending reports displayed</span>
+                    <strong id="pendingCount">0</strong>
+                </article>
+
+            </section>
+
+
+            <!-- REPORT MANAGEMENT -->
+            <section class="reports-card">
+
+                <div class="reports-toolbar">
+
+                    <div>
+                        <h3>User Reports</h3>
+                        <p class="muted">
+                            Review submitted reports and update their status.
+                        </p>
+                    </div>
+
+                    <div class="toolbar-actions">
+
+                        <select
+                            id="statusFilter"
+                            aria-label="Filter reports by status"
+                        >
+                            <option value="pending">Pending</option>
+                            <option value="reviewed">Reviewed</option>
+                            <option value="dismissed">Dismissed</option>
+                            <option value="actioned">Actioned</option>
+                            <option value="all">All reports</option>
+                        </select>
+
+                        <button
+                            type="button"
+                            id="refreshButton"
+                            class="secondary-button"
+                        >
+                            Refresh
+                        </button>
+
+                    </div>
+
+                </div>
+
+
+                <p
+                    id="dashboardMessage"
+                    class="message"
+                    role="status"
+                    aria-live="polite"
+                ></p>
+
+
+                <div class="table-wrap">
+
+                    <table>
+
+                        <thead>
+                            <tr>
+                                <th>Report ID</th>
+                                <th>Reporter ID</th>
+                                <th>Reported User ID</th>
+                                <th>Reason</th>
+                                <th>Submitted</th>
+                                <th>Status</th>
+                                <th>Update</th>
+                            </tr>
+                        </thead>
+
+                        <tbody id="reportsBody"></tbody>
+
+                    </table>
+
+                </div>
+
+
+                <p id="emptyState" class="empty-state" hidden>
+                    No reports found for this filter.
+                </p>
+
+            </section>
+
+
+            <p class="footer-note">
+                MEETON Administration · Keep report information private.
+            </p>
+
+        </section>
+
+    </main>
+
+</body>
+</html>

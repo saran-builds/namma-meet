@@ -1,0 +1,98 @@
+
+const { Pool } = require("pg");
+
+// Check that the Neon connection string exists.
+if (!process.env.DATABASE_URL) {
+    throw new Error("DATABASE_URL is missing from .env");
+}
+
+// Connect to Neon PostgreSQL.
+const pool = new Pool({
+    connectionString: process.env.DATABASE_URL,
+    max: 5,
+    idleTimeoutMillis: 30000,
+    connectionTimeoutMillis: 10000
+});
+
+pool.on("error", (error) => {
+    console.error("Unexpected PostgreSQL error:", error.message);
+});
+
+// Create MEETON database tables.
+async function initializeDatabase() {
+
+    await pool.query("SELECT 1");
+
+    console.log("Connected to Neon PostgreSQL!");
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS anonymous_users (
+            user_id UUID PRIMARY KEY,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS user_blocks (
+            blocker_id UUID NOT NULL
+                REFERENCES anonymous_users(user_id),
+            blocked_id UUID NOT NULL
+                REFERENCES anonymous_users(user_id),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (blocker_id, blocked_id),
+            CHECK (blocker_id <> blocked_id)
+        );
+    `);
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS reports (
+            id BIGSERIAL PRIMARY KEY,
+            reporter_id UUID NOT NULL
+                REFERENCES anonymous_users(user_id),
+            reported_user_id UUID NOT NULL
+                REFERENCES anonymous_users(user_id),
+            reason TEXT NOT NULL CHECK (
+                reason IN (
+                    'Inappropriate behaviour',
+                    'Harassment or bullying',
+                    'Nudity or sexual content',
+                    'Spam or scam',
+                    'Other'
+                )
+            ),
+            status TEXT NOT NULL DEFAULT 'pending' CHECK (
+                status IN (
+                    'pending',
+                    'reviewed',
+                    'dismissed',
+                    'actioned'
+                )
+            ),
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            CHECK (reporter_id <> reported_user_id)
+        );
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked_id
+        ON user_blocks(blocked_id);
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_reports_created_at
+        ON reports(created_at DESC);
+    `);
+
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_reports_status_created_at
+        ON reports(status, created_at DESC);
+    `);
+
+    console.log("MEETON database tables are ready!");
+}
+
+module.exports = {
+    pool,
+    initializeDatabase
+};
