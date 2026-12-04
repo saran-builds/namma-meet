@@ -40,7 +40,6 @@ const ADMIN_PASSWORD_HASH =
 const ADMIN_SESSION_COOKIE = "meeton_admin_session";
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
-// Validate a bcrypt hash.
 function isValidBcryptHash(hash) {
     return typeof hash === "string" &&
         /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(hash);
@@ -114,7 +113,6 @@ function allowRateLimit(store, key, maxEvents, windowMs) {
 // =====================================
 
 function reply(ack, result) {
-
     if (typeof ack === "function") {
         ack(result);
     }
@@ -288,7 +286,6 @@ app.get("/api/identity", async (req, res) => {
 
         let userId = verifyAnonymousCookie(existingCookie);
 
-        // Create a new identity if necessary.
         if (!userId) {
 
             userId = crypto.randomUUID();
@@ -315,7 +312,6 @@ app.get("/api/identity", async (req, res) => {
             );
         }
 
-        // Save the identity or update last-seen timestamp.
         await pool.query(`
             INSERT INTO anonymous_users (user_id)
             VALUES ($1)
@@ -323,7 +319,6 @@ app.get("/api/identity", async (req, res) => {
             DO UPDATE SET last_seen_at = NOW()
         `, [userId]);
 
-        // Never expose the UUID to frontend JavaScript.
         res.json({
             ok: true
         });
@@ -360,6 +355,19 @@ io.use(async (socket, next) => {
         if (!userId) {
             return next(
                 new Error("anonymous_identity_required")
+            );
+        }
+
+        // Reject identities that have a permanent admin ban.
+        const banResult = await pool.query(`
+            SELECT 1
+            FROM admin_bans
+            WHERE user_id = $1
+        `, [userId]);
+
+        if (banResult.rowCount > 0) {
+            return next(
+                new Error("user_permanently_banned")
             );
         }
 
@@ -436,7 +444,6 @@ async function requireAdmin(req, res, next) {
         ADMIN_SESSION_COOKIE
     );
 
-    // Session tokens are 32 random bytes represented as 64 hex characters.
     if (!token || !/^[a-f0-9]{64}$/.test(token)) {
 
         clearAdminCookie(req, res);
@@ -447,8 +454,6 @@ async function requireAdmin(req, res, next) {
         });
     }
 
-    // Hash the token received from the browser.
-    // Only the hash is stored in the database.
     const tokenHash = crypto
         .createHash("sha256")
         .update(token)
@@ -456,8 +461,6 @@ async function requireAdmin(req, res, next) {
 
     try {
 
-        // Verify that the session exists, is not revoked and has not expired.
-        // Update last_used_at after successful verification.
         const result = await pool.query(`
             UPDATE admin_sessions
             SET last_used_at = NOW()
@@ -477,7 +480,6 @@ async function requireAdmin(req, res, next) {
             });
         }
 
-        // Protected routes use this hash to revoke the current session.
         req.adminSessionTokenHash = tokenHash;
 
         return next();
@@ -497,7 +499,7 @@ async function requireAdmin(req, res, next) {
 }
 
 // =====================================
-// ADMIN LOGIN - BCRYPT + PERSISTENT DATABASE SESSION
+// ADMIN LOGIN
 // =====================================
 
 app.post("/api/admin/login", async (req, res) => {
@@ -509,7 +511,6 @@ app.post("/api/admin/login", async (req, res) => {
         });
     }
 
-    // Ensure a valid bcrypt hash is configured.
     if (!isValidBcryptHash(ADMIN_PASSWORD_HASH)) {
 
         console.error(
@@ -524,7 +525,6 @@ app.post("/api/admin/login", async (req, res) => {
 
     const ip = req.ip || "unknown";
 
-    // Five login attempts per 15 minutes.
     if (!allowRateLimit(
         adminLoginAttempts,
         ip,
@@ -549,7 +549,6 @@ app.post("/api/admin/login", async (req, res) => {
         });
     }
 
-    // Compare the original password with the stored bcrypt hash.
     let passwordMatches = false;
 
     try {
@@ -579,10 +578,8 @@ app.post("/api/admin/login", async (req, res) => {
         });
     }
 
-    // Generate a cryptographically random session token.
     const token = crypto.randomBytes(32).toString("hex");
 
-    // Store only the SHA-256 hash of the token in PostgreSQL.
     const tokenHash = crypto
         .createHash("sha256")
         .update(token)
@@ -590,7 +587,6 @@ app.post("/api/admin/login", async (req, res) => {
 
     try {
 
-        // Remove expired sessions and old revoked sessions.
         await pool.query(`
             DELETE FROM admin_sessions
             WHERE expires_at <= NOW()
@@ -600,7 +596,6 @@ app.post("/api/admin/login", async (req, res) => {
                 )
         `);
 
-        // Create the session using the database clock.
         await pool.query(`
             INSERT INTO admin_sessions (
                 token_hash,
@@ -625,11 +620,8 @@ app.post("/api/admin/login", async (req, res) => {
         });
     }
 
-    // Clear failed attempts after successful login.
     adminLoginAttempts.delete(ip);
 
-    // Send the original token in a secure HttpOnly cookie.
-    // The database stores only its hash.
     setAdminCookie(
         req,
         res,
@@ -673,16 +665,24 @@ app.get("/api/admin/reports", requireAdmin, async (req, res) => {
 
         let result;
 
+        const reportColumns = `
+            id,
+            reporter_id,
+            reported_user_id,
+            reason,
+            status,
+            created_at,
+            EXISTS (
+                SELECT 1
+                FROM admin_bans
+                WHERE admin_bans.user_id = reports.reported_user_id
+            ) AS is_banned
+        `;
+
         if (status === "all") {
 
             result = await pool.query(`
-                SELECT
-                    id,
-                    reporter_id,
-                    reported_user_id,
-                    reason,
-                    status,
-                    created_at
+                SELECT ${reportColumns}
                 FROM reports
                 ORDER BY created_at DESC
                 LIMIT 200
@@ -691,13 +691,7 @@ app.get("/api/admin/reports", requireAdmin, async (req, res) => {
         } else {
 
             result = await pool.query(`
-                SELECT
-                    id,
-                    reporter_id,
-                    reported_user_id,
-                    reason,
-                    status,
-                    created_at
+                SELECT ${reportColumns}
                 FROM reports
                 WHERE status = $1
                 ORDER BY created_at DESC
@@ -800,7 +794,193 @@ app.patch(
 );
 
 // =====================================
-// ADMIN LOGOUT - REVOKE DATABASE SESSION
+// ADMIN PERMANENTLY BAN USER
+// =====================================
+
+app.post(
+    "/api/admin/users/:userId/ban",
+    requireAdmin,
+    async (req, res) => {
+
+        if (!isSameOriginRequest(req)) {
+            return res.status(403).json({
+                ok: false,
+                error: "Invalid request origin."
+            });
+        }
+
+        const userId = req.params.userId;
+        const reportId = req.body?.reportId;
+
+        const uuidPattern =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+        if (!uuidPattern.test(userId)) {
+            return res.status(400).json({
+                ok: false,
+                error: "Invalid user ID."
+            });
+        }
+
+        if (
+            reportId !== undefined &&
+            (
+                !/^\d+$/.test(String(reportId)) ||
+                Number(reportId) <= 0
+            )
+        ) {
+            return res.status(400).json({
+                ok: false,
+                error: "Invalid report ID."
+            });
+        }
+
+        let client;
+
+        try {
+
+            client = await pool.connect();
+
+            await client.query("BEGIN");
+
+            const userResult = await client.query(`
+                SELECT user_id
+                FROM anonymous_users
+                WHERE user_id = $1
+                FOR UPDATE
+            `, [userId]);
+
+            if (userResult.rowCount !== 1) {
+
+                await client.query("ROLLBACK");
+
+                return res.status(404).json({
+                    ok: false,
+                    error: "The reported user was not found."
+                });
+            }
+
+            if (reportId !== undefined) {
+
+                const reportResult = await client.query(`
+                    SELECT id, reported_user_id
+                    FROM reports
+                    WHERE id = $1
+                    FOR UPDATE
+                `, [reportId]);
+
+                if (reportResult.rowCount !== 1) {
+
+                    await client.query("ROLLBACK");
+
+                    return res.status(404).json({
+                        ok: false,
+                        error: "The report was not found."
+                    });
+                }
+
+                if (
+                    reportResult.rows[0].reported_user_id !== userId
+                ) {
+
+                    await client.query("ROLLBACK");
+
+                    return res.status(400).json({
+                        ok: false,
+                        error: "This report does not belong to the selected user."
+                    });
+                }
+            }
+
+            const banResult = await client.query(`
+                INSERT INTO admin_bans (
+                    user_id,
+                    report_id
+                )
+                VALUES ($1, $2)
+                ON CONFLICT (user_id)
+                DO NOTHING
+                RETURNING user_id
+            `, [userId, reportId ?? null]);
+
+            const alreadyBanned = banResult.rowCount === 0;
+
+            if (reportId !== undefined) {
+
+                await client.query(`
+                    UPDATE reports
+                    SET status = 'actioned'
+                    WHERE id = $1
+                `, [reportId]);
+            }
+
+            await client.query("COMMIT");
+
+            // Disconnect every active socket belonging to this identity.
+            for (const targetSocket of io.sockets.sockets.values()) {
+
+                if (targetSocket.data.userId !== userId) {
+                    continue;
+                }
+
+                removeFromWaiting(targetSocket.id);
+
+                if (partners.has(targetSocket.id)) {
+                    disconnectPartner(targetSocket, true);
+                }
+
+                targetSocket.data.searching = false;
+
+                targetSocket.emit("admin-banned");
+
+                targetSocket.disconnect(true);
+            }
+
+            console.log(
+                "MEETON admin ban saved:",
+                userId,
+                alreadyBanned ? "(already banned)" : "(new ban)"
+            );
+
+            return res.json({
+                ok: true,
+                alreadyBanned
+            });
+
+        } catch (error) {
+
+            if (client) {
+                try {
+                    await client.query("ROLLBACK");
+                } catch (rollbackError) {
+                    console.error(
+                        "Admin ban rollback failed:",
+                        rollbackError.message
+                    );
+                }
+            }
+
+            console.error(
+                "Admin permanent ban failed:",
+                error.message
+            );
+
+            return res.status(500).json({
+                ok: false,
+                error: "Unable to permanently block this user."
+            });
+
+        } finally {
+
+            if (client) {
+                client.release();
+            }
+        }
+    }
+);
+
+// =====================================
+// ADMIN LOGOUT
 // =====================================
 
 app.post(
@@ -817,7 +997,6 @@ app.post(
 
         try {
 
-            // Revoke this session in PostgreSQL.
             await pool.query(`
                 UPDATE admin_sessions
                 SET revoked_at = NOW()
@@ -825,7 +1004,6 @@ app.post(
                     AND revoked_at IS NULL
             `, [req.adminSessionTokenHash]);
 
-            // Clear the browser cookie after successful revocation.
             clearAdminCookie(req, res);
 
             return res.json({
@@ -1033,7 +1211,6 @@ async function findMatch(socket, allowRecentMatches = false) {
 
     try {
 
-        // Load this user's permanent blocks.
         const blockedUserIds = await getBlockedUserIds(
             socket.data.userId
         );
@@ -1069,7 +1246,6 @@ async function findMatch(socket, allowRecentMatches = false) {
 
         let candidates = freshUsers;
 
-        // Allow recent matches if no alternative exists.
         if (
             candidates.length === 0 &&
             allowRecentMatches
@@ -1077,7 +1253,6 @@ async function findMatch(socket, allowRecentMatches = false) {
             candidates = availableUsers;
         }
 
-        // No eligible stranger available.
         if (candidates.length === 0) {
 
             if (!waitingUsers.includes(socket.id)) {
@@ -1099,7 +1274,6 @@ async function findMatch(socket, allowRecentMatches = false) {
             return;
         }
 
-        // Randomize candidate order.
         candidates = [...candidates].sort(
             () => Math.random() - 0.5
         );
@@ -1107,7 +1281,6 @@ async function findMatch(socket, allowRecentMatches = false) {
         let partnerId = null;
         let partnerSocket = null;
 
-        // Recheck blocks in PostgreSQL before matching.
         for (const candidateId of candidates) {
 
             if (
@@ -1146,7 +1319,6 @@ async function findMatch(socket, allowRecentMatches = false) {
 
             if (pairBlocked) continue;
 
-            // Verify the sockets are still eligible after the query.
             if (
                 !io.sockets.sockets.has(socket.id) ||
                 !socket.data.searching ||
@@ -1175,24 +1347,20 @@ async function findMatch(socket, allowRecentMatches = false) {
             return;
         }
 
-        // Remove both users from the queue.
         removeFromWaiting(socket.id);
         removeFromWaiting(partnerId);
 
-        // Mark both users as no longer searching.
         socket.data.searching = false;
         partnerSocket.data.searching = false;
 
         socket.data.isTyping = false;
         partnerSocket.data.isTyping = false;
 
-        // Create the match.
         partners.set(socket.id, partnerId);
         partners.set(partnerId, socket.id);
 
         recordRecentMatch(socket.id, partnerId);
 
-        // Notify both users.
         io.to(socket.id).emit("matched", {
             initiator: true
         });
@@ -1229,9 +1397,6 @@ async function findMatch(socket, allowRecentMatches = false) {
 // =====================================
 // ICE SERVER CONFIGURATION
 // =====================================
-
-// STUN is used by default.
-// TURN remains optional.
 
 app.get("/api/ice-servers", (req, res) => {
 
@@ -1568,7 +1733,7 @@ io.on("connection", socket => {
     });
 
     // =================================
-    // PERMANENT REPORT USER
+    // REPORT USER
     // =================================
 
     socket.on("report-user", async reason => {
@@ -1636,7 +1801,7 @@ io.on("connection", socket => {
     });
 
     // =================================
-    // PERMANENT BLOCK USER
+    // NORMAL USER BLOCK
     // =================================
 
     socket.on("block-user", async () => {
@@ -1667,7 +1832,6 @@ io.on("connection", socket => {
 
         try {
 
-            // Save the block first.
             await pool.query(`
                 INSERT INTO user_blocks (
                     blocker_id,
@@ -1682,7 +1846,6 @@ io.on("connection", socket => {
                 getPairKey(socket.id, partnerId)
             );
 
-            // Disconnect only if they are still this pair.
             if (
                 partners.get(socket.id) === partnerId &&
                 partners.get(partnerId) === socket.id
@@ -1753,15 +1916,12 @@ async function startServer() {
 
     try {
 
-        // Validate anonymous identity secret.
         if (ANON_COOKIE_SECRET.length < 32) {
             throw new Error(
                 "ANON_COOKIE_SECRET must contain at least 32 characters."
             );
         }
 
-        // Check admin hash configuration without preventing the main app
-        // from starting. Admin login itself will return 503 if the hash is invalid.
         if (!isValidBcryptHash(ADMIN_PASSWORD_HASH)) {
             console.error(
                 "WARNING: ADMIN_PASSWORD_HASH is missing or invalid. " +
@@ -1769,7 +1929,6 @@ async function startServer() {
             );
         }
 
-        // Connect to Neon and initialize tables.
         await initializeDatabase();
 
         console.log(
