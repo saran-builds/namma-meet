@@ -18,12 +18,19 @@ pool.on("error", (error) => {
     console.error("Unexpected PostgreSQL error:", error.message);
 });
 
-// Create MEETON database tables.
+// =====================================
+// INITIALIZE MEETON DATABASE TABLES
+// =====================================
+
 async function initializeDatabase() {
 
     await pool.query("SELECT 1");
 
     console.log("Connected to Neon PostgreSQL!");
+
+    // =================================
+    // ANONYMOUS USERS
+    // =================================
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS anonymous_users (
@@ -32,6 +39,10 @@ async function initializeDatabase() {
             last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
     `);
+
+    // =================================
+    // USER BLOCKS
+    // =================================
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS user_blocks (
@@ -44,6 +55,10 @@ async function initializeDatabase() {
             CHECK (blocker_id <> blocked_id)
         );
     `);
+
+    // =================================
+    // USER REPORTS
+    // =================================
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS reports (
@@ -74,6 +89,33 @@ async function initializeDatabase() {
         );
     `);
 
+    // =================================
+    // ADMIN SESSIONS
+    // =================================
+
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS admin_sessions (
+            token_hash TEXT PRIMARY KEY
+                CHECK (
+                    token_hash ~ '^[0-9a-f]{64}$'
+                ),
+
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+            last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+
+            expires_at TIMESTAMPTZ NOT NULL,
+
+            revoked_at TIMESTAMPTZ,
+
+            CHECK (expires_at > created_at)
+        );
+    `);
+
+    // =================================
+    // DATABASE INDEXES
+    // =================================
+
     await pool.query(`
         CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked_id
         ON user_blocks(blocked_id);
@@ -89,8 +131,18 @@ async function initializeDatabase() {
         ON reports(status, created_at DESC);
     `);
 
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_admin_sessions_active_expiry
+        ON admin_sessions(expires_at)
+        WHERE revoked_at IS NULL;
+    `);
+
     console.log("MEETON database tables are ready!");
 }
+
+// =====================================
+// EXPORT DATABASE FUNCTIONS
+// =====================================
 
 module.exports = {
     pool,

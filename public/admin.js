@@ -1,4 +1,12 @@
 
+// =====================================
+// MEETON ADMIN DASHBOARD
+// =====================================
+
+// =====================================
+// DOM ELEMENTS
+// =====================================
+
 const loginView = document.getElementById("loginView");
 const dashboardView = document.getElementById("dashboardView");
 
@@ -20,7 +28,6 @@ const pendingCount = document.getElementById("pendingCount");
 const emptyState = document.getElementById("emptyState");
 const dashboardMessage = document.getElementById("dashboardMessage");
 
-
 // =====================================
 // API HELPER
 // =====================================
@@ -28,17 +35,22 @@ const dashboardMessage = document.getElementById("dashboardMessage");
 async function adminApi(url, options = {}) {
 
     const headers = {
+        Accept: "application/json",
         ...(options.headers || {})
     };
 
-    if (options.body) {
+    if (options.body !== undefined) {
         headers["Content-Type"] = "application/json";
     }
 
     const response = await fetch(url, {
         ...options,
         headers,
+
+        // Send and receive the admin session cookie.
         credentials: "same-origin",
+
+        // Prevent cached login and session responses.
         cache: "no-store"
     });
 
@@ -55,7 +67,6 @@ async function adminApi(url, options = {}) {
         data
     };
 }
-
 
 // =====================================
 // VIEW HELPERS
@@ -95,7 +106,6 @@ function showDashboardMessage(message = "", type = "") {
     }
 }
 
-
 // =====================================
 // PASSWORD VISIBILITY
 // =====================================
@@ -112,7 +122,6 @@ togglePassword.addEventListener("click", () => {
 
 });
 
-
 // =====================================
 // ADMIN LOGIN
 // =====================================
@@ -121,9 +130,12 @@ loginForm.addEventListener("submit", async event => {
 
     event.preventDefault();
 
+    // IMPORTANT:
+    // Do not trim, hash or otherwise modify the password.
+    // Send the exact password entered by the administrator.
     const password = adminPassword.value;
 
-    if (!password) {
+    if (password.length === 0) {
         showLoginMessage("Please enter your admin password.");
         return;
     }
@@ -140,14 +152,16 @@ loginForm.addEventListener("submit", async event => {
             {
                 method: "POST",
                 body: JSON.stringify({
-                    password
+                    password: password
                 })
             }
         );
 
         if (!response.ok || !data.ok) {
+
             throw new Error(
-                data.error || "Login failed. Please try again."
+                data.error ||
+                `Login failed (HTTP ${response.status}).`
             );
         }
 
@@ -156,13 +170,16 @@ loginForm.addEventListener("submit", async event => {
 
         showDashboard();
 
+        // Load reports after successful authentication.
         await loadReports();
 
     } catch (error) {
 
         console.error("Admin login error:", error);
 
-        showLoginMessage(error.message);
+        showLoginMessage(
+            error.message || "Login failed. Please try again."
+        );
 
     } finally {
 
@@ -170,7 +187,6 @@ loginForm.addEventListener("submit", async event => {
         loginButton.textContent = "Sign In";
     }
 });
-
 
 // =====================================
 // DATE FORMATTER
@@ -190,7 +206,6 @@ function formatReportDate(value) {
     });
 }
 
-
 // =====================================
 // CREATE SAFE TABLE CELL
 // =====================================
@@ -207,7 +222,6 @@ function createCell(value, className = "") {
 
     return cell;
 }
-
 
 // =====================================
 // CREATE USER ID CELL
@@ -229,7 +243,6 @@ function createUserCell(userId) {
 
     return cell;
 }
-
 
 // =====================================
 // RENDER REPORTS
@@ -356,7 +369,6 @@ function renderReports(reports) {
     }
 }
 
-
 // =====================================
 // LOAD REPORTS
 // =====================================
@@ -426,7 +438,6 @@ async function loadReports() {
     }
 }
 
-
 // =====================================
 // UPDATE REPORT STATUS
 // =====================================
@@ -449,7 +460,7 @@ async function updateReportStatus(
             {
                 method: "PATCH",
                 body: JSON.stringify({
-                    status
+                    status: status
                 })
             }
         );
@@ -496,7 +507,6 @@ async function updateReportStatus(
     }
 }
 
-
 // =====================================
 // FILTER REPORTS
 // =====================================
@@ -505,7 +515,6 @@ statusFilter.addEventListener("change", () => {
     loadReports();
 });
 
-
 // =====================================
 // REFRESH REPORTS
 // =====================================
@@ -513,7 +522,6 @@ statusFilter.addEventListener("change", () => {
 refreshButton.addEventListener("click", () => {
     loadReports();
 });
-
 
 // =====================================
 // ADMIN LOGOUT
@@ -565,7 +573,6 @@ logoutButton.addEventListener("click", async () => {
     }
 });
 
-
 // =====================================
 // RESTORE EXISTING ADMIN SESSION
 // =====================================
@@ -601,7 +608,6 @@ async function initializeAdminDashboard() {
         );
     }
 }
-
 
 // =====================================
 // INITIALIZE DASHBOARD

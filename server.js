@@ -5,6 +5,7 @@ const express = require("express");
 const http = require("http");
 const path = require("path");
 const crypto = require("crypto");
+const bcrypt = require("bcryptjs");
 const { Server } = require("socket.io");
 
 const { pool, initializeDatabase } = require("./database");
@@ -33,9 +34,17 @@ const PORT = process.env.PORT || 3000;
 const ANON_COOKIE_NAME = "meeton_anon";
 const ANON_COOKIE_SECRET = process.env.ANON_COOKIE_SECRET || "";
 
-const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "";
+const ADMIN_PASSWORD_HASH =
+    (process.env.ADMIN_PASSWORD_HASH || "").trim();
+
 const ADMIN_SESSION_COOKIE = "meeton_admin_session";
 const ADMIN_SESSION_TTL_MS = 8 * 60 * 60 * 1000;
+
+// Validate a bcrypt hash.
+function isValidBcryptHash(hash) {
+    return typeof hash === "string" &&
+        /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/.test(hash);
+}
 
 const RECENT_MATCH_COOLDOWN_MS = 20000;
 const RECENT_MATCH_FALLBACK_MS = 20000;
@@ -70,7 +79,6 @@ const queueRetryTimers = new Map();
 const messageLimits = new Map();
 const reportLimits = new Map();
 
-const adminSessions = new Map();
 const adminLoginAttempts = new Map();
 
 // =====================================
@@ -307,7 +315,7 @@ app.get("/api/identity", async (req, res) => {
             );
         }
 
-        // Save the identity or update its last-seen timestamp.
+        // Save the identity or update last-seen timestamp.
         await pool.query(`
             INSERT INTO anonymous_users (user_id)
             VALUES ($1)
@@ -452,10 +460,10 @@ function requireAdmin(req, res, next) {
 }
 
 // =====================================
-// ADMIN LOGIN
+// ADMIN LOGIN - BCRYPT
 // =====================================
 
-app.post("/api/admin/login", (req, res) => {
+app.post("/api/admin/login", async (req, res) => {
 
     if (!isSameOriginRequest(req)) {
         return res.status(403).json({
@@ -464,16 +472,22 @@ app.post("/api/admin/login", (req, res) => {
         });
     }
 
-    if (!ADMIN_PASSWORD) {
+    // Check that the bcrypt hash exists and has the correct format.
+    if (!isValidBcryptHash(ADMIN_PASSWORD_HASH)) {
+
+        console.error(
+            "Admin login configuration error: ADMIN_PASSWORD_HASH is missing or invalid."
+        );
+
         return res.status(503).json({
             ok: false,
-            error: "Admin login is not configured."
+            error: "Admin login is not configured correctly."
         });
     }
 
     const ip = req.ip || "unknown";
 
-    // Five login attempts per 15 minutes per IP.
+    // Five login attempts per 15 minutes.
     if (!allowRateLimit(
         adminLoginAttempts,
         ip,
@@ -498,20 +512,30 @@ app.post("/api/admin/login", (req, res) => {
         });
     }
 
-    const suppliedHash = crypto
-        .createHash("sha256")
-        .update(suppliedPassword)
-        .digest();
+    // Compare the supplied password with the bcrypt hash.
+    let passwordMatches = false;
 
-    const expectedHash = crypto
-        .createHash("sha256")
-        .update(ADMIN_PASSWORD)
-        .digest();
+    try {
 
-    if (!crypto.timingSafeEqual(
-        suppliedHash,
-        expectedHash
-    )) {
+        passwordMatches = await bcrypt.compare(
+            suppliedPassword,
+            ADMIN_PASSWORD_HASH
+        );
+
+    } catch (error) {
+
+        console.error(
+            "Admin password verification failed:",
+            error.message
+        );
+
+        return res.status(500).json({
+            ok: false,
+            error: "Unable to verify admin password."
+        });
+    }
+
+    if (!passwordMatches) {
         return res.status(401).json({
             ok: false,
             error: "Incorrect admin password."
@@ -1635,16 +1659,19 @@ async function startServer() {
 
     try {
 
-        // Validate private configuration.
+        // Validate anonymous identity secret.
         if (ANON_COOKIE_SECRET.length < 32) {
             throw new Error(
                 "ANON_COOKIE_SECRET must contain at least 32 characters."
             );
         }
 
-        if (ADMIN_PASSWORD.length < 16) {
-            throw new Error(
-                "ADMIN_PASSWORD must contain at least 16 characters."
+        // Check admin hash configuration without preventing the main app
+        // from starting. Admin login itself will return 503 if the hash is invalid.
+        if (!isValidBcryptHash(ADMIN_PASSWORD_HASH)) {
+            console.error(
+                "WARNING: ADMIN_PASSWORD_HASH is missing or invalid. " +
+                "MEETON will start, but admin login will remain unavailable until it is corrected."
             );
         }
 
