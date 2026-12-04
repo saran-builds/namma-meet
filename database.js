@@ -1,12 +1,10 @@
 
 const { Pool } = require("pg");
 
-// Check that the Neon connection string exists.
 if (!process.env.DATABASE_URL) {
-    throw new Error("DATABASE_URL is missing from .env");
+    throw new Error("DATABASE_URL is missing from environment variables.");
 }
 
-// Connect to Neon PostgreSQL.
 const pool = new Pool({
     connectionString: process.env.DATABASE_URL,
     max: 5,
@@ -14,23 +12,15 @@ const pool = new Pool({
     connectionTimeoutMillis: 10000
 });
 
-pool.on("error", (error) => {
+pool.on("error", error => {
     console.error("Unexpected PostgreSQL error:", error.message);
 });
-
-// =====================================
-// INITIALIZE MEETON DATABASE TABLES
-// =====================================
 
 async function initializeDatabase() {
 
     await pool.query("SELECT 1");
 
     console.log("Connected to Neon PostgreSQL!");
-
-    // =================================
-    // ANONYMOUS USERS
-    // =================================
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS anonymous_users (
@@ -40,33 +30,21 @@ async function initializeDatabase() {
         );
     `);
 
-    // =================================
-    // USER BLOCKS
-    // =================================
-
     await pool.query(`
         CREATE TABLE IF NOT EXISTS user_blocks (
-            blocker_id UUID NOT NULL
-                REFERENCES anonymous_users(user_id),
-            blocked_id UUID NOT NULL
-                REFERENCES anonymous_users(user_id),
+            blocker_id UUID NOT NULL REFERENCES anonymous_users(user_id),
+            blocked_id UUID NOT NULL REFERENCES anonymous_users(user_id),
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             PRIMARY KEY (blocker_id, blocked_id),
             CHECK (blocker_id <> blocked_id)
         );
     `);
 
-    // =================================
-    // USER REPORTS
-    // =================================
-
     await pool.query(`
         CREATE TABLE IF NOT EXISTS reports (
             id BIGSERIAL PRIMARY KEY,
-            reporter_id UUID NOT NULL
-                REFERENCES anonymous_users(user_id),
-            reported_user_id UUID NOT NULL
-                REFERENCES anonymous_users(user_id),
+            reporter_id UUID NOT NULL REFERENCES anonymous_users(user_id),
+            reported_user_id UUID NOT NULL REFERENCES anonymous_users(user_id),
             reason TEXT NOT NULL CHECK (
                 reason IN (
                     'Inappropriate behaviour',
@@ -89,32 +67,35 @@ async function initializeDatabase() {
         );
     `);
 
-    // =================================
-    // ADMIN SESSIONS
-    // =================================
+    // Permanent administrator bans.
+    await pool.query(`
+        CREATE TABLE IF NOT EXISTS admin_bans (
+            user_id UUID PRIMARY KEY
+                REFERENCES anonymous_users(user_id),
+
+            report_id BIGINT
+                REFERENCES reports(id)
+                ON DELETE SET NULL,
+
+            reason TEXT NOT NULL DEFAULT 'Blocked by MEETON administrator',
+
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+    `);
 
     await pool.query(`
         CREATE TABLE IF NOT EXISTS admin_sessions (
             token_hash TEXT PRIMARY KEY
-                CHECK (
-                    token_hash ~ '^[0-9a-f]{64}$'
-                ),
+                CHECK (token_hash ~ '^[0-9a-f]{64}$'),
 
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-
             last_used_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-
             expires_at TIMESTAMPTZ NOT NULL,
-
             revoked_at TIMESTAMPTZ,
 
             CHECK (expires_at > created_at)
         );
     `);
-
-    // =================================
-    // DATABASE INDEXES
-    // =================================
 
     await pool.query(`
         CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked_id
@@ -137,12 +118,13 @@ async function initializeDatabase() {
         WHERE revoked_at IS NULL;
     `);
 
+    await pool.query(`
+        CREATE INDEX IF NOT EXISTS idx_admin_bans_created_at
+        ON admin_bans(created_at DESC);
+    `);
+
     console.log("MEETON database tables are ready!");
 }
-
-// =====================================
-// EXPORT DATABASE FUNCTIONS
-// =====================================
 
 module.exports = {
     pool,

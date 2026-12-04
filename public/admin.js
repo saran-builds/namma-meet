@@ -1,12 +1,4 @@
 
-// =====================================
-// MEETON ADMIN DASHBOARD
-// =====================================
-
-// =====================================
-// DOM ELEMENTS
-// =====================================
-
 const loginView = document.getElementById("loginView");
 const dashboardView = document.getElementById("dashboardView");
 
@@ -17,7 +9,6 @@ const loginMessage = document.getElementById("loginMessage");
 const togglePassword = document.getElementById("togglePassword");
 
 const logoutButton = document.getElementById("logoutButton");
-
 const statusFilter = document.getElementById("statusFilter");
 const refreshButton = document.getElementById("refreshButton");
 
@@ -46,11 +37,7 @@ async function adminApi(url, options = {}) {
     const response = await fetch(url, {
         ...options,
         headers,
-
-        // Send and receive the admin session cookie.
         credentials: "same-origin",
-
-        // Prevent cached login and session responses.
         cache: "no-store"
     });
 
@@ -62,10 +49,7 @@ async function adminApi(url, options = {}) {
         data = {};
     }
 
-    return {
-        response,
-        data
-    };
+    return { response, data };
 }
 
 // =====================================
@@ -73,21 +57,17 @@ async function adminApi(url, options = {}) {
 // =====================================
 
 function showLogin() {
-
     dashboardView.hidden = true;
     loginView.hidden = false;
-
     adminPassword.value = "";
 }
 
 function showDashboard() {
-
     loginView.hidden = true;
     dashboardView.hidden = false;
 }
 
 function showLoginMessage(message = "", type = "error") {
-
     loginMessage.textContent = message;
     loginMessage.className = "message";
 
@@ -97,13 +77,20 @@ function showLoginMessage(message = "", type = "error") {
 }
 
 function showDashboardMessage(message = "", type = "") {
-
     dashboardMessage.textContent = message;
     dashboardMessage.className = "message";
 
     if (type) {
         dashboardMessage.classList.add(type);
     }
+}
+
+function handleUnauthorized() {
+    showLogin();
+
+    showLoginMessage(
+        "Your admin session expired. Please sign in again."
+    );
 }
 
 // =====================================
@@ -115,11 +102,7 @@ togglePassword.addEventListener("click", () => {
     const isHidden = adminPassword.type === "password";
 
     adminPassword.type = isHidden ? "text" : "password";
-
-    togglePassword.textContent = isHidden
-        ? "Hide"
-        : "Show";
-
+    togglePassword.textContent = isHidden ? "Hide" : "Show";
 });
 
 // =====================================
@@ -130,12 +113,9 @@ loginForm.addEventListener("submit", async event => {
 
     event.preventDefault();
 
-    // IMPORTANT:
-    // Do not trim, hash or otherwise modify the password.
-    // Send the exact password entered by the administrator.
     const password = adminPassword.value;
 
-    if (password.length === 0) {
+    if (!password) {
         showLoginMessage("Please enter your admin password.");
         return;
     }
@@ -151,26 +131,20 @@ loginForm.addEventListener("submit", async event => {
             "/api/admin/login",
             {
                 method: "POST",
-                body: JSON.stringify({
-                    password: password
-                })
+                body: JSON.stringify({ password })
             }
         );
 
         if (!response.ok || !data.ok) {
-
             throw new Error(
-                data.error ||
-                `Login failed (HTTP ${response.status}).`
+                data.error || `Login failed (HTTP ${response.status}).`
             );
         }
 
-        // Clear the password from the form.
         adminPassword.value = "";
 
         showDashboard();
 
-        // Load reports after successful authentication.
         await loadReports();
 
     } catch (error) {
@@ -207,7 +181,7 @@ function formatReportDate(value) {
 }
 
 // =====================================
-// CREATE SAFE TABLE CELL
+// SAFE TABLE CELLS
 // =====================================
 
 function createCell(value, className = "") {
@@ -223,10 +197,6 @@ function createCell(value, className = "") {
     return cell;
 }
 
-// =====================================
-// CREATE USER ID CELL
-// =====================================
-
 function createUserCell(userId) {
 
     const cell = createCell("");
@@ -234,14 +204,24 @@ function createUserCell(userId) {
     const userLabel = document.createElement("span");
 
     userLabel.className = "user-id";
-
-    // textContent prevents report data from being
-    // interpreted as HTML.
     userLabel.textContent = userId || "Unknown";
 
     cell.appendChild(userLabel);
 
     return cell;
+}
+
+function createActionButton(label, className, onClick) {
+
+    const button = document.createElement("button");
+
+    button.type = "button";
+    button.textContent = label;
+    button.className = className;
+
+    button.addEventListener("click", onClick);
+
+    return button;
 }
 
 // =====================================
@@ -266,34 +246,13 @@ function renderReports(reports) {
 
         const row = document.createElement("tr");
 
-        // Report ID.
-        row.appendChild(
-            createCell(`#${report.id}`)
-        );
+        row.appendChild(createCell(`#${report.id}`));
+        row.appendChild(createUserCell(report.reporter_id));
+        row.appendChild(createUserCell(report.reported_user_id));
+        row.appendChild(createCell(report.reason));
+        row.appendChild(createCell(formatReportDate(report.created_at)));
 
-        // Reporter ID.
-        row.appendChild(
-            createUserCell(report.reporter_id)
-        );
-
-        // Reported user ID.
-        row.appendChild(
-            createUserCell(report.reported_user_id)
-        );
-
-        // Reason.
-        row.appendChild(
-            createCell(report.reason)
-        );
-
-        // Submission date.
-        row.appendChild(
-            createCell(
-                formatReportDate(report.created_at)
-            )
-        );
-
-        // Current status.
+        // Status.
         const statusCell = createCell("");
 
         const statusLabel = document.createElement("span");
@@ -304,14 +263,12 @@ function renderReports(reports) {
         statusLabel.textContent = report.status;
 
         statusCell.appendChild(statusLabel);
-
         row.appendChild(statusCell);
 
-        // Update controls.
-        const updateCell = createCell("");
+        // Actions.
+        const actionCell = createCell("");
 
         const controls = document.createElement("div");
-
         controls.className = "report-update";
 
         const select = document.createElement("select");
@@ -335,35 +292,53 @@ function renderReports(reports) {
             option.value = status;
 
             option.textContent =
-                status.charAt(0).toUpperCase() +
-                status.slice(1);
+                status.charAt(0).toUpperCase() + status.slice(1);
 
             select.appendChild(option);
         }
 
         select.value = report.status;
 
-        const saveButton = document.createElement("button");
-
-        saveButton.type = "button";
-        saveButton.textContent = "Save";
-
-        saveButton.addEventListener("click", () => {
-
-            updateReportStatus(
+        const saveButton = createActionButton(
+            "Save",
+            "report-action-button",
+            () => updateReportStatus(
                 report.id,
                 select.value,
                 saveButton
-            );
-
-        });
+            )
+        );
 
         controls.appendChild(select);
         controls.appendChild(saveButton);
 
-        updateCell.appendChild(controls);
+        // Permanent block action.
+        if (report.is_banned) {
 
-        row.appendChild(updateCell);
+            const bannedLabel = document.createElement("span");
+
+            bannedLabel.className = "ban-label";
+            bannedLabel.textContent = "Blocked";
+
+            controls.appendChild(bannedLabel);
+
+        } else {
+
+            const blockButton = createActionButton(
+                "Block User",
+                "report-action-button danger-button",
+                () => blockReportedUser(
+                    report.reported_user_id,
+                    report.id,
+                    blockButton
+                )
+            );
+
+            controls.appendChild(blockButton);
+        }
+
+        actionCell.appendChild(controls);
+        row.appendChild(actionCell);
 
         reportsBody.appendChild(row);
     }
@@ -376,7 +351,6 @@ function renderReports(reports) {
 async function loadReports() {
 
     reportsBody.replaceChildren();
-
     emptyState.hidden = true;
 
     showDashboardMessage("Loading reports...");
@@ -391,23 +365,13 @@ async function loadReports() {
             `/api/admin/reports?status=${status}`
         );
 
-        // Admin session may have expired.
         if (response.status === 401) {
-
-            showLogin();
-
-            showLoginMessage(
-                "Your admin session expired. Please sign in again."
-            );
-
+            handleUnauthorized();
             return;
         }
 
         if (!response.ok || !data.ok) {
-
-            throw new Error(
-                data.error || "Unable to load reports."
-            );
+            throw new Error(data.error || "Unable to load reports.");
         }
 
         const reports = Array.isArray(data.reports)
@@ -417,20 +381,17 @@ async function loadReports() {
         renderReports(reports);
 
         showDashboardMessage(
-            reports.length > 0
+            reports.length
                 ? "Reports loaded successfully."
                 : "No reports found for this filter.",
-            reports.length > 0 ? "success" : ""
+            reports.length ? "success" : ""
         );
 
     } catch (error) {
 
         console.error("Report loading error:", error);
 
-        showDashboardMessage(
-            error.message,
-            "error"
-        );
+        showDashboardMessage(error.message, "error");
 
     } finally {
 
@@ -442,16 +403,10 @@ async function loadReports() {
 // UPDATE REPORT STATUS
 // =====================================
 
-async function updateReportStatus(
-    reportId,
-    status,
-    button
-) {
+async function updateReportStatus(reportId, status, button) {
 
     button.disabled = true;
     button.textContent = "Saving...";
-
-    showDashboardMessage("");
 
     try {
 
@@ -459,28 +414,17 @@ async function updateReportStatus(
             `/api/admin/reports/${encodeURIComponent(reportId)}/status`,
             {
                 method: "PATCH",
-                body: JSON.stringify({
-                    status: status
-                })
+                body: JSON.stringify({ status })
             }
         );
 
         if (response.status === 401) {
-
-            showLogin();
-
-            showLoginMessage(
-                "Your admin session expired. Please sign in again."
-            );
-
+            handleUnauthorized();
             return;
         }
 
         if (!response.ok || !data.ok) {
-
-            throw new Error(
-                data.error || "Unable to update report."
-            );
+            throw new Error(data.error || "Unable to update report.");
         }
 
         showDashboardMessage(
@@ -488,17 +432,13 @@ async function updateReportStatus(
             "success"
         );
 
-        // Reload the currently selected report filter.
         await loadReports();
 
     } catch (error) {
 
         console.error("Report update error:", error);
 
-        showDashboardMessage(
-            error.message,
-            "error"
-        );
+        showDashboardMessage(error.message, "error");
 
     } finally {
 
@@ -508,20 +448,68 @@ async function updateReportStatus(
 }
 
 // =====================================
-// FILTER REPORTS
+// PERMANENT ADMIN BLOCK
 // =====================================
 
-statusFilter.addEventListener("change", () => {
-    loadReports();
-});
+async function blockReportedUser(userId, reportId, button) {
+
+    const confirmed = window.confirm(
+        "Permanently block this anonymous MEETON user ID? " +
+        "They will no longer be able to connect using this ID."
+    );
+
+    if (!confirmed) return;
+
+    button.disabled = true;
+    button.textContent = "Blocking...";
+
+    try {
+
+        const { response, data } = await adminApi(
+            `/api/admin/users/${encodeURIComponent(userId)}/ban`,
+            {
+                method: "POST",
+                body: JSON.stringify({ reportId })
+            }
+        );
+
+        if (response.status === 401) {
+            handleUnauthorized();
+            return;
+        }
+
+        if (!response.ok || !data.ok) {
+            throw new Error(data.error || "Unable to block this user.");
+        }
+
+        showDashboardMessage(
+            data.alreadyBanned
+                ? "This user was already blocked."
+                : "User permanently blocked successfully.",
+            "success"
+        );
+
+        await loadReports();
+
+    } catch (error) {
+
+        console.error("Admin block error:", error);
+
+        showDashboardMessage(error.message, "error");
+
+    } finally {
+
+        button.disabled = false;
+        button.textContent = "Block User";
+    }
+}
 
 // =====================================
-// REFRESH REPORTS
+// FILTER AND REFRESH
 // =====================================
 
-refreshButton.addEventListener("click", () => {
-    loadReports();
-});
+statusFilter.addEventListener("change", loadReports);
+refreshButton.addEventListener("click", loadReports);
 
 // =====================================
 // ADMIN LOGOUT
@@ -543,9 +531,7 @@ logoutButton.addEventListener("click", async () => {
         );
 
         if (!response.ok || !data.ok) {
-            throw new Error(
-                data.error || "Unable to log out."
-            );
+            throw new Error(data.error || "Unable to log out.");
         }
 
         reportsBody.replaceChildren();
@@ -561,10 +547,7 @@ logoutButton.addEventListener("click", async () => {
 
         console.error("Admin logout error:", error);
 
-        showDashboardMessage(
-            error.message,
-            "error"
-        );
+        showDashboardMessage(error.message, "error");
 
     } finally {
 
@@ -574,7 +557,7 @@ logoutButton.addEventListener("click", async () => {
 });
 
 // =====================================
-// RESTORE EXISTING ADMIN SESSION
+// RESTORE ADMIN SESSION
 // =====================================
 
 async function initializeAdminDashboard() {
@@ -596,10 +579,7 @@ async function initializeAdminDashboard() {
 
     } catch (error) {
 
-        console.error(
-            "Admin session check failed:",
-            error
-        );
+        console.error("Admin session check failed:", error);
 
         showLogin();
 
@@ -610,9 +590,8 @@ async function initializeAdminDashboard() {
 }
 
 // =====================================
-// INITIALIZE DASHBOARD
+// INITIALIZE
 // =====================================
 
 showLogin();
-
 initializeAdminDashboard();

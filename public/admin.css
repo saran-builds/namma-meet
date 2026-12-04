@@ -25,10 +25,8 @@
 body {
     margin: 0;
     min-height: 100vh;
-
     background: var(--background);
     color: var(--text);
-
     font-family: Arial, Helvetica, sans-serif;
 }
 
@@ -51,19 +49,15 @@ button:disabled {
     display: none !important;
 }
 
-/* =====================================
-   HEADER
-===================================== */
+/* HEADER */
 
 .topbar {
     min-height: 76px;
     padding: 14px 5%;
-
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 20px;
-
     background: var(--surface);
     border-bottom: 1px solid var(--border);
 }
@@ -77,18 +71,10 @@ button:disabled {
 .brand-logo {
     width: 42px;
     height: 42px;
-
     display: grid;
     place-items: center;
-
     border-radius: 13px;
-
-    background: linear-gradient(
-        135deg,
-        #8b5cf6,
-        #c084fc
-    );
-
+    background: linear-gradient(135deg, #8b5cf6, #c084fc);
     font-size: 22px;
     font-weight: 800;
 }
@@ -115,9 +101,7 @@ button:disabled {
     text-decoration: underline;
 }
 
-/* =====================================
-   MAIN LAYOUT
-===================================== */
+/* MAIN LAYOUT */
 
 .page-shell {
     width: min(1300px, 92%);
@@ -146,36 +130,27 @@ h3 {
     line-height: 1.6;
 }
 
-/* =====================================
-   LOGIN
-===================================== */
+/* LOGIN */
 
 .login-card {
     width: min(430px, 100%);
     margin: 65px auto;
-
     padding: 32px;
-
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 18px;
-
     box-shadow: 0 20px 60px #0004;
 }
 
 .login-icon {
     width: 65px;
     height: 65px;
-
     margin: 25px auto 18px;
-
     display: grid;
     place-items: center;
-
     background: #302044;
     border: 1px solid var(--border);
     border-radius: 50%;
-
     font-size: 27px;
 }
 
@@ -203,15 +178,11 @@ input,
 select {
     width: 100%;
     min-height: 44px;
-
     padding: 10px 12px;
-
     background: #120f1e;
     color: var(--text);
-
     border: 1px solid var(--border);
     border-radius: 9px;
-
     outline: none;
 }
 
@@ -230,12 +201,9 @@ select:focus {
     top: 50%;
     right: 12px;
     transform: translateY(-50%);
-
     padding: 5px;
-
     background: transparent;
     border: none;
-
     color: var(--accent);
     font-size: 12px;
 }
@@ -244,19 +212,11 @@ select:focus {
     width: 100%;
     min-height: 48px;
     margin-top: 20px;
-
-    background: linear-gradient(
-        135deg,
-        #7c3aed,
-        #a855f7
-    );
-
+    background: linear-gradient(135deg, #7c3aed, #a855f7);
     border: none;
     border-radius: 9px;
-
     color: white;
     font-weight: 700;
-
     transition: opacity 0.2s;
 }
 
@@ -264,9 +224,7 @@ select:focus {
     opacity: 0.88;
 }
 
-/* =====================================
-   MESSAGES
-===================================== */
+/* MESSAGES */
 
 .message {
     min-height: 20px;
@@ -282,16 +240,13 @@ select:focus {
     color: var(--success);
 }
 
-/* =====================================
-   DASHBOARD HEADING
-===================================== */
+/* DASHBOARD HEADING */
 
 .dashboard-heading {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 20px;
-
     margin-bottom: 28px;
 }
 
@@ -299,20 +254,15 @@ select:focus {
     margin-bottom: 0;
 }
 
-/* =====================================
-   BUTTONS
-===================================== */
+/* BUTTONS */
 
 .secondary-button {
     min-height: 40px;
     padding: 9px 15px;
-
     background: var(--surface-light);
     color: var(--text);
-
     border: 1px solid var(--border);
     border-radius: 8px;
-
     font-weight: 600;
 }
 
@@ -320,9 +270,7 @@ select:focus {
     border-color: var(--accent);
 }
 
-/* =====================================
-   SUMMARY CARDS
-===================================== */
+/* SUMMARY CARDS */
 
 .summary-grid {
     display: grid;
@@ -334,9 +282,7 @@ select:focus {
 .summary-card {
     display: grid;
     gap: 10px;
-
     padding: 22px;
-
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 14px;
@@ -351,13 +297,10 @@ select:focus {
     font-size: 29px;
 }
 
-/* =====================================
-   REPORTS
-===================================== */
+/* REPORTS */
 
 .reports-card {
     padding: 22px;
-
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: 15px;
@@ -368,7 +311,6 @@ select:focus {
     align-items: center;
     justify-content: space-between;
     gap: 20px;
-
     margin-bottom: 18px;
 }
 
@@ -422,7 +364,6 @@ td {
     display: block;
     max-width: 155px;
     overflow-wrap: anywhere;
-
     color: #c4b5fd;
     font-family: monospace;
     font-size: 11px;
@@ -430,12 +371,9 @@ td {
 
 .status-pill {
     display: inline-block;
-
     padding: 5px 9px;
-
     border-radius: 20px;
     background: var(--surface-light);
-
     font-size: 11px;
     font-weight: 700;
     text-transform: capitalize;
@@ -461,7 +399,8 @@ td {
     display: flex;
     align-items: center;
     gap: 7px;
-    min-width: 225px;
+    min-width: 330px;
+    flex-wrap: wrap;
 }
 
 .report-update select {
@@ -471,10 +410,41 @@ td {
     font-size: 12px;
 }
 
-.report-update button {
+.report-action-button {
     min-height: 36px;
-    padding: 7px 10px;
+    padding: 7px 11px;
+    background: var(--surface-light);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 7px;
     font-size: 11px;
+    font-weight: 600;
+}
+
+.report-action-button:hover:not(:disabled) {
+    border-color: var(--accent);
+}
+
+.danger-button {
+    color: #fecdd3;
+    border-color: #9f4055;
+    background: #48202e;
+}
+
+.danger-button:hover:not(:disabled) {
+    background: #682638;
+    border-color: var(--danger);
+}
+
+.ban-label {
+    display: inline-block;
+    padding: 6px 9px;
+    color: var(--success);
+    background: #173b2b;
+    border: 1px solid #286344;
+    border-radius: 7px;
+    font-size: 11px;
+    font-weight: 700;
 }
 
 .empty-state {
@@ -490,9 +460,7 @@ td {
     text-align: center;
 }
 
-/* =====================================
-   MOBILE
-===================================== */
+/* MOBILE */
 
 @media (max-width: 720px) {
 
