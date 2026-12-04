@@ -427,7 +427,7 @@ function clearAdminCookie(req, res) {
 // ADMIN AUTHENTICATION MIDDLEWARE
 // =====================================
 
-function requireAdmin(req, res, next) {
+async function requireAdmin(req, res, next) {
 
     res.set("Cache-Control", "no-store, private");
 
@@ -436,15 +436,8 @@ function requireAdmin(req, res, next) {
         ADMIN_SESSION_COOKIE
     );
 
-    const session = token
-        ? adminSessions.get(token)
-        : null;
-
-    if (!session || session.expiresAt <= Date.now()) {
-
-        if (token) {
-            adminSessions.delete(token);
-        }
+    // Session tokens are 32 random bytes represented as 64 hex characters.
+    if (!token || !/^[a-f0-9]{64}$/.test(token)) {
 
         clearAdminCookie(req, res);
 
@@ -454,13 +447,57 @@ function requireAdmin(req, res, next) {
         });
     }
 
-    req.adminSessionToken = token;
+    // Hash the token received from the browser.
+    // Only the hash is stored in the database.
+    const tokenHash = crypto
+        .createHash("sha256")
+        .update(token)
+        .digest("hex");
 
-    next();
+    try {
+
+        // Verify that the session exists, is not revoked and has not expired.
+        // Update last_used_at after successful verification.
+        const result = await pool.query(`
+            UPDATE admin_sessions
+            SET last_used_at = NOW()
+            WHERE token_hash = $1
+                AND revoked_at IS NULL
+                AND expires_at > NOW()
+            RETURNING token_hash
+        `, [tokenHash]);
+
+        if (result.rowCount !== 1) {
+
+            clearAdminCookie(req, res);
+
+            return res.status(401).json({
+                ok: false,
+                error: "Admin session expired. Please log in again."
+            });
+        }
+
+        // Protected routes use this hash to revoke the current session.
+        req.adminSessionTokenHash = tokenHash;
+
+        return next();
+
+    } catch (error) {
+
+        console.error(
+            "Admin session verification failed:",
+            error.message
+        );
+
+        return res.status(500).json({
+            ok: false,
+            error: "Unable to verify admin session."
+        });
+    }
 }
 
 // =====================================
-// ADMIN LOGIN - BCRYPT
+// ADMIN LOGIN - BCRYPT + PERSISTENT DATABASE SESSION
 // =====================================
 
 app.post("/api/admin/login", async (req, res) => {
@@ -472,7 +509,7 @@ app.post("/api/admin/login", async (req, res) => {
         });
     }
 
-    // Check that the bcrypt hash exists and has the correct format.
+    // Ensure a valid bcrypt hash is configured.
     if (!isValidBcryptHash(ADMIN_PASSWORD_HASH)) {
 
         console.error(
@@ -512,7 +549,7 @@ app.post("/api/admin/login", async (req, res) => {
         });
     }
 
-    // Compare the supplied password with the bcrypt hash.
+    // Compare the original password with the stored bcrypt hash.
     let passwordMatches = false;
 
     try {
@@ -542,26 +579,57 @@ app.post("/api/admin/login", async (req, res) => {
         });
     }
 
+    // Generate a cryptographically random session token.
+    const token = crypto.randomBytes(32).toString("hex");
+
+    // Store only the SHA-256 hash of the token in PostgreSQL.
+    const tokenHash = crypto
+        .createHash("sha256")
+        .update(token)
+        .digest("hex");
+
+    try {
+
+        // Remove expired sessions and old revoked sessions.
+        await pool.query(`
+            DELETE FROM admin_sessions
+            WHERE expires_at <= NOW()
+                OR (
+                    revoked_at IS NOT NULL
+                    AND revoked_at < NOW() - INTERVAL '30 days'
+                )
+        `);
+
+        // Create the session using the database clock.
+        await pool.query(`
+            INSERT INTO admin_sessions (
+                token_hash,
+                expires_at
+            )
+            VALUES (
+                $1,
+                NOW() + ($2::bigint * INTERVAL '1 millisecond')
+            )
+        `, [tokenHash, ADMIN_SESSION_TTL_MS]);
+
+    } catch (error) {
+
+        console.error(
+            "Admin session creation failed:",
+            error.message
+        );
+
+        return res.status(500).json({
+            ok: false,
+            error: "Unable to create admin session."
+        });
+    }
+
     // Clear failed attempts after successful login.
     adminLoginAttempts.delete(ip);
 
-    // Clean expired sessions.
-    for (const [existingToken, session] of adminSessions.entries()) {
-
-        if (session.expiresAt <= Date.now()) {
-            adminSessions.delete(existingToken);
-        }
-    }
-
-    // Create a new random admin session.
-    const token = crypto.randomBytes(32).toString("hex");
-
-    const expiresAt = Date.now() + ADMIN_SESSION_TTL_MS;
-
-    adminSessions.set(token, {
-        expiresAt
-    });
-
+    // Send the original token in a secure HttpOnly cookie.
+    // The database stores only its hash.
     setAdminCookie(
         req,
         res,
@@ -569,7 +637,7 @@ app.post("/api/admin/login", async (req, res) => {
         Math.floor(ADMIN_SESSION_TTL_MS / 1000)
     );
 
-    res.json({
+    return res.json({
         ok: true
     });
 });
@@ -732,26 +800,52 @@ app.patch(
 );
 
 // =====================================
-// ADMIN LOGOUT
+// ADMIN LOGOUT - REVOKE DATABASE SESSION
 // =====================================
 
-app.post("/api/admin/logout", requireAdmin, (req, res) => {
+app.post(
+    "/api/admin/logout",
+    requireAdmin,
+    async (req, res) => {
 
-    if (!isSameOriginRequest(req)) {
-        return res.status(403).json({
-            ok: false,
-            error: "Invalid request origin."
-        });
+        if (!isSameOriginRequest(req)) {
+            return res.status(403).json({
+                ok: false,
+                error: "Invalid request origin."
+            });
+        }
+
+        try {
+
+            // Revoke this session in PostgreSQL.
+            await pool.query(`
+                UPDATE admin_sessions
+                SET revoked_at = NOW()
+                WHERE token_hash = $1
+                    AND revoked_at IS NULL
+            `, [req.adminSessionTokenHash]);
+
+            // Clear the browser cookie after successful revocation.
+            clearAdminCookie(req, res);
+
+            return res.json({
+                ok: true
+            });
+
+        } catch (error) {
+
+            console.error(
+                "Admin logout failed:",
+                error.message
+            );
+
+            return res.status(500).json({
+                ok: false,
+                error: "Unable to complete admin logout."
+            });
+        }
     }
-
-    adminSessions.delete(req.adminSessionToken);
-
-    clearAdminCookie(req, res);
-
-    res.json({
-        ok: true
-    });
-});
+);
 
 // =====================================
 // BLOCK DATABASE HELPERS
